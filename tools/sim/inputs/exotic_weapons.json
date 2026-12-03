@@ -41,7 +41,7 @@
   "bucket": "kinetic",
   "el": "Kinetic"
  },
- "Cerberus +1": {
+ "Cerberus+1": {
   "type": "Auto Rifle",
   "ammo": "primary",
   "bucket": "kinetic",
@@ -107,7 +107,7 @@
   "bucket": "kinetic",
   "el": "Kinetic"
  },
- "Huckleberry": {
+ "The Huckleberry": {
   "type": "Submachine Gun",
   "ammo": "primary",
   "bucket": "kinetic",

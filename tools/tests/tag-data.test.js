@@ -28,6 +28,8 @@ const { execSync } = require("child_process");
   }
   // exotic weapons: original minus the fixes
   const fixed = JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "fixtures", "original_exotic_weapon_tags.json"))).exw; fixed["Borealis"] = [];
+  // Renamed to the game's names: "Cerberus +1" -> "Cerberus+1", "Huckleberry" -> "The Huckleberry".
+  for (const [o, n] of [["Cerberus +1", "Cerberus+1"], ["Huckleberry", "The Huckleberry"]]) { fixed[n] = fixed[o]; delete fixed[o]; }
   fixed["Dead Messenger"] = got.bw.exw["Dead Messenger"]; assert.deepEqual(got.bw.exw, fixed);
   assert.equal(h.ev(`WEIGHT_PLUGS["controlled demolition"].w`), 2.0);
   assert.equal(h.ev(`SET_BY_NORM["atheon's memory"]["4"].w`), 2.0);

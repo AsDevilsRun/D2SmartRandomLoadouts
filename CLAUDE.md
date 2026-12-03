@@ -64,14 +64,13 @@ Everything runs in the visitor's browser: HTML is layout, CSS is styling, all lo
   - Supers carry no "super", "resist" or "airborne" tag; no grenade, melee or class ability carries its own slot's tag. "super", "grenade", "melee" and "class" stay on aspects, fragments and exotic armor, where they mean something.
   - Rejected: volatile/freeze/shatter/tangle on Feed the Void; crystal/shatter on Consecration; invis on Weavewalk.
 - Spark of Beacons: rolls only with an Arc special or heavy weapon (`subclass_plugs.csv` column Weapon need = "Arc Special, Arc Heavy"). Any aspect or fragment can use the column. A plug with a Weapon need is left out of the subclass roll unless an eligible weapon meets it (Monochromatic: that subclass's element). Its need sits alongside the exotic's need; if both can't be met together, the plug's need is dropped with a log note. Exotic weapon balancing ignores plug weapon needs.
-- Declined: a slot-and-ammo correction in weapon balancing; an exotic-share column to make Triton Vice pick exotic glaives less often.
+- Declined: a slot-and-ammo correction in weapon balancing; an exotic-share column to make Triton Vice pick exotic glaives less often; visitor counts (the owner doesn't want them; don't raise again).
 - `index.html`: the "Randomize subclass in Roll all" setting was removed; Roll all always rolls the subclass. Rolling the subclass no longer rerolls weapons that clash with Monochromatic.
 
 ## Open items
 
 - **90-day sign-in** (planned, not started): switch the Bungie app to a confidential client (gets a client secret and refresh tokens; Bungie's docs give `refresh_expires_in` 7776000 s = 90 days), hold the secret in a small Cloudflare Worker that does the code exchange and refreshes, and change `handleRedirect`, token storage and the 401 path in `core.js`. Set up the Worker first, then switch the app type and commit the site change together. Unverified: whether Bungie issues a new refresh token on each refresh (if not, sign-in lasts 90 days from first sign-in), and whether the current public flow stops working the moment the app becomes confidential.
 - Saved exotic weapon factors don't recalculate when the player unlocks a new aspect or fragment; ability factors recalculate on any weapon inventory change (cheap).
-- Visitor counts: GitHub Pages has none; would need something like GoatCounter or Cloudflare Web Analytics.
 - **Exotic class item perks** (very far back burner; don't raise unprompted): today Relativism / Stoicism / Solipsism roll as plain exotic armor (Prismatic only) and keep whatever perks the picked copy has. Weighting by their Spirit perks would mean a tag set and synergy row per perk (each copies another exotic, including the other classes'), pairs of rows that must be met together, per-copy socket reads, and a new parity model (owned perk pairs vary per player). That roughly doubles the synergy work for about 2% of a class's rolls. Revisit only if exotic armor in general moves to rolled perks.
 
 ## tools/
@@ -92,7 +91,7 @@ It mirrors build.html's "Roll build" with every exotic and subclass item owned: 
 python3 tools/sim/parity.py [simulation output folder]
 ```
 
-Reads the simulation's output and, per class, checks every rate against an even share: exotic armor within ±15%, subclasses within ±10%, exotic weapons within ±35%. Writes `parity.csv` next to the inputs and exits 1 if any group fails. Bands assume 300,000 presses; at the 60,000 default, sampling noise alone can push exotic armor past ±15%. Last run (commit 20ccee8 + trace rifle pairing): all 9 checks pass; armor 2.01–2.25% (even 2.13%), subclasses 16.46–16.84%, exotic weapons 0.63–0.86% (even 0.71%).
+Reads the simulation's output and, per class, checks every rate against an even share: exotic armor within ±15%, subclasses within ±10%, exotic weapons within ±35%. Writes `parity.csv` next to the inputs and exits 1 if any group fails. Bands assume 300,000 presses; at the 60,000 default, sampling noise alone can push exotic armor past ±15%. Last run (commit d000561 + exotic weapon name fix): all 9 checks pass; armor 2.01–2.25% (even 2.13%), subclasses 16.46–16.84%, exotic weapons 0.63–0.86% (even 0.71%).
 
 `tools/sim/inputs/` holds game data the CSVs don't: aspects per subclass and abilities per subclass slot (Destiny Data Compendium; jumps and Prismatic supers from the owner), ability elements, fragment slots per aspect (Destiny 2: Endgame Analysis), exotic weapon type/ammo/slot, and exotic weapon tier letters. Update these when the game adds abilities, aspects or exotic weapons.
 
@@ -106,7 +105,7 @@ jsdom loads the real pages with a mocked Bungie API and fake IndexedDB. The suit
 
 ## Artifacts outside the repo
 
-- Roll-rate dashboard ("Smart Build roll rates"): https://claude.ai/artifact/1NuW7kXsBh6xxamSYuEmYm (artifact slug 030ef984-b5b4-4fab-99e2-8d1bc8dce84a). Its datasets are the simulation's six output CSVs plus `parity.csv`, uploaded as assets; a Parity checks section shows `parity.csv`. Last updated from commit 20ccee8 plus the trace rifle pairing, 300,000 presses; has Artifacts, Artifacts by subclass, Artifact perks and Perks when the build can use them sections (datasets `artifacts_all`, `artifacts`, `artifact_perks`, `artifact_perk_fit`).
+- Roll-rate dashboard ("Smart Build roll rates"): https://claude.ai/artifact/1NuW7kXsBh6xxamSYuEmYm (artifact slug 030ef984-b5b4-4fab-99e2-8d1bc8dce84a). Its datasets are the simulation's six output CSVs plus `parity.csv`, uploaded as assets; a Parity checks section shows `parity.csv`. Last updated from commit d000561 plus the exotic weapon name fix, 300,000 presses; has Artifacts, Artifacts by subclass, Artifact perks and Perks when the build can use them sections (datasets `artifacts_all`, `artifacts`, `artifact_perks`, `artifact_perk_fit`).
 - "Ability pick rates: data sources" sheet: https://claude.ai/artifact/X7RwPpnv9YkY8aMtBQXGwR. Its Class abilities row ("partly inferred") is out of date; class abilities now come from the Compendium.
 
 ## Reference spreadsheets
