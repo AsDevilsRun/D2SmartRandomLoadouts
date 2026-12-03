@@ -1574,6 +1574,7 @@ async function loadArtifactData() {
    Read fresh from Bungie on each call (sockets included); definitions are cached like other lookups. */
 async function loadArtifacts(cid) {
   const m = state.membership;
+  log("Reading artifacts from Bungie…");
   const r = await bungie(`/Destiny2/${m.type}/Profile/${m.id}/?components=102,201,205,305`);
   const found = new Map();
   const add = (it, equipped) => {
@@ -1601,6 +1602,19 @@ async function loadArtifacts(cid) {
       .filter(s => s.options.length);
     return { item, name: def.n, icon: def.i, sockets: slots, cur: (sockets[item.id]?.sockets || []).map(x => x.plugHash || 0) };
   }).filter(a => a && a.sockets.length);
+}
+
+/* Artifacts per character, read once and kept until the inventory is reloaded (Refresh, or the check at the end of Equip, both
+   make a new state.items), so a roll needs no profile read. applyArtifact always reads fresh and leaves its result here. */
+const artCache = { items: null, byChar: new Map() };
+function artCacheMap() {
+  if (artCache.items !== state.items) { artCache.items = state.items; artCache.byChar = new Map(); }
+  return artCache.byChar;
+}
+async function artifactsFor(cid) {
+  const m = artCacheMap();
+  if (!m.has(cid)) m.set(cid, await loadArtifacts(cid));
+  return m.get(cid);
 }
 
 /* Does a set of perk hashes fit the slots (each perk in its own slot that takes it)? Returns slot index -> hash, or null.
@@ -1705,7 +1719,7 @@ function artifactWeight(art, ctx) {
 
 async function rollArtifact(cid) {
   if (!ART.loaded) return null;
-  const arts = await loadArtifacts(cid);
+  const arts = await artifactsFor(cid);
   if (!arts.length) { log("No artifacts found on this character."); return null; }
   const ctx = artifactContext();
   const ws = new Map(arts.map(a => [a, artifactWeight(a, ctx)]));
@@ -1729,10 +1743,13 @@ async function rollArtifact(cid) {
 async function applyArtifact(roll, cid) {
   const m = state.membership;
   const problems = [];
-  const art = (await loadArtifacts(cid)).find(a => a.item.hash === roll.art.item.hash) || roll.art;
+  const fresh = await loadArtifacts(cid);
+  artCacheMap().set(cid, fresh);
+  const art = fresh.find(a => a.item.hash === roll.art.item.hash) || roll.art;
   if (!art.item.equipped) {
     try {
       await bungie("/Destiny2/Actions/Items/EquipItem/", { method: "POST", body: { itemId: art.item.id, characterId: cid, membershipType: m.type } });
+      art.item.equipped = true;
     } catch (e) { problems.push(`${art.name} not equipped (${e.message})`); return problems; }
   }
   const cur = art.cur.slice();
@@ -1758,6 +1775,7 @@ async function applyArtifact(roll, cid) {
   for (const [idx, h] of Object.entries(want)) if (cur[idx] !== h) await insert(+idx, h);
   for (const p of roll.perks) if (cur[p.idx] !== p.hash) problems.push(`${p.name}${errors[p.idx] ? ` (${errors[p.idx]})` : ""}`);
   roll.cur = cur;
+  art.cur = cur.slice(); // the cached artifact now shows the perks as applied
   if (problems.length) log("Artifact — not applied: " + problems.join("; "));
   else log(`Artifact applied: ${art.name}.`);
   return problems;
