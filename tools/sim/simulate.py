@@ -61,15 +61,40 @@ def parse_share(t):
     if not t: return 0.2
     x = float(t.rstrip("%"))
     return x / 100 if t.endswith("%") or x > 1 else x
-def strict_fits(R, el):
+AB = json.load(open(INP("abilities.json"), encoding="utf-8"))
+AEL = json.load(open(INP("ability_elements.json"), encoding="utf-8"))
+SLOTS_ORDER = ["super", "class", "movement", "melee", "grenade"]
+def nm(x): return norm(x).replace("&", "and")
+def has_reqs(R): return any(R[k] for k in ("supers", "grenades", "melees", "aspects"))   # as hasReqs in build.html
+def groups_for(R, el):
+    prism = el == "prismatic"
+    gs = []
+    lists = [[x] for x in R["prismNeeds"]] if (prism and R["prismNeeds"]) else [R["supers"], R["grenades"], R["melees"], R["aspects"]]
+    for l in lists + [R["classAbilities"], R["movement"]]:
+        if l: gs.append({"names": {nm(x) for x in l}})
+    els = [e for e in R["els"] if e != "prismatic"]
+    if prism and els and R["forceEl"] != "N" and not has_reqs(R) and not R["prismNeeds"]:
+        gs.append({"element": set(els), "abilityOnly": True})
+    return gs
+def ab_meets(h, g, slot=None):
+    if "names" in g: return nm(h) in g["names"]
+    return slot in ("grenade", "melee") and AEL.get(h) in g["element"]
+def strict_fits(R, el, cls):
+    """As strictSubclassFits in build.html: the element test, then every requirement group must be met by an ability or aspect."""
     if not R: return True
-    if el == "prismatic": return R["prism"] or "prismatic" in R["els"]
     only = [e for e in R["els"] if e != "prismatic"]
-    if "prismatic" in R["els"] and not only: return False
-    return not only or el in only
-def odds(R, subs, w):
+    if el == "prismatic":
+        agnostic = not only and not has_reqs(R)
+        if not (R["prism"] or "prismatic" in R["els"] or agnostic): return False
+    else:
+        if "prismatic" in R["els"] and not only: return False
+        if only and el not in only: return False
+    abil = [(s, h) for s, hs in AB[cls][el].items() for h in hs]
+    asp = ASP[cls][el]
+    return all(any(ab_meets(h, g, s) for s, h in abil) or (not g.get("abilityOnly") and any(ab_meets(a, g) for a in asp)) for g in groups_for(R, el))
+def odds(R, subs, w, cls):
     if R and R["orw"] and (R["types"] or R["weapons"]):
-        st = [s for s in subs if strict_fits(R, s)]; lo = [s for s in subs if s not in st]
+        st = [s for s in subs if strict_fits(R, s, cls)]; lo = [s for s in subs if s not in st]
         if st and lo:
             out = {}
             for grp, p in ((st, 1 - R["share"]), (lo, R["share"])):
@@ -78,8 +103,8 @@ def odds(R, subs, w):
             return out
     t = sum(w[s] for s in subs)
     return {s: w[s] / t for s in subs}
-def fits(R, el):
-    return strict_fits(R, el) or bool(R and R["orw"] and (R["types"] or R["weapons"]))
+def fits(R, el, cls):
+    return strict_fits(R, el, cls) or bool(R and R["orw"] and (R["types"] or R["weapons"]))
 
 armor_by_class = defaultdict(list)
 for n, a in ARM.items():
@@ -88,7 +113,7 @@ for n, a in ARM.items():
 # balanceSubclassWeights, as in build.html
 BAL = {}
 for cls, names in armor_by_class.items():
-    opts = [(n, [s for s in SUBS if fits(rule(n), s)]) for n in names]
+    opts = [(n, [s for s in SUBS if fits(rule(n), s, cls)]) for n in names]
     opts = [o for o in opts if o[1]]
     w = {s: 1.0 for s in SUBS}
     present = [s for s in SUBS if any(s in o[1] for o in opts)]
@@ -96,7 +121,7 @@ for cls, names in armor_by_class.items():
     for _ in range(200):
         share = defaultdict(float)
         for n, o in opts:
-            od = odds(rule(n), o, w)
+            od = odds(rule(n), o, w, cls)
             for s in o: share[s] += od[s] / len(opts)
         for s in SUBS:
             if share[s] > 0: w[s] *= math.sqrt(target / share[s])
@@ -134,10 +159,10 @@ def meets(w, need):
 def make_build(cls, armor=None):
     opts, bw = BAL[cls]
     name, subs = random.choice(opts) if armor is None else next(o for o in opts if o[0] == armor)
-    od = odds(rule(name), subs, bw)
+    od = odds(rule(name), subs, bw, cls)
     el = wpick(subs, lambda s: od[s])
     R = rule(name); A = ARM[name]
-    strict = strict_fits(R, el)
+    strict = strict_fits(R, el, cls)
     tags, ment = set(A["t"]), A["m"]
     avail = ASP[cls][el]
     forced = []
@@ -214,29 +239,9 @@ def roll(b, f, with_leg=False):
     return out(wpick(EXO, ww)["name"])
 
 
-AB = json.load(open(INP("abilities.json"), encoding="utf-8"))
-AEL = json.load(open(INP("ability_elements.json"), encoding="utf-8"))
-SLOTS_ORDER = ["super", "class", "movement", "melee", "grenade"]
-def nm(x): return norm(x).replace("&", "and")
-def has_reqs(R): return any(R[k] for k in ("supers", "grenades", "melees", "aspects"))   # as hasReqs in build.html
-def groups_for(R, el):
-    prism = el == "prismatic"
-    gs = []
-    lists = [[x] for x in R["prismNeeds"]] if (prism and R["prismNeeds"]) else [R["supers"], R["grenades"], R["melees"], R["aspects"]]
-    for l in lists + [R["classAbilities"], R["movement"]]:
-        if l: gs.append({"names": {nm(x) for x in l}})
-    els = [e for e in R["els"] if e != "prismatic"]
-    if prism and els and R["forceEl"] != "N" and not has_reqs(R) and not R["prismNeeds"]:
-        gs.append({"element": set(els), "abilityOnly": True})
-    return gs
-def ab_meets(h, g, slot=None):
-    if "names" in g: return nm(h) in g["names"]
-    return slot in ("grenade", "melee") and AEL.get(h) in g["element"]
-
-
 def forced_for(R, el, cls, tags, ment):
     choices = AB[cls][el]; avail = ASP[cls][el]; forced, fasp = {}, []
-    if R and strict_fits(R, el):
+    if R and strict_fits(R, el, cls):
         for g in groups_for(R, el):
             if any(ab_meets(h, g, s) for s, h in forced.items()) or any(ab_meets(a, g) for a in fasp): continue
             o = [(s, h) for s in SLOTS_ORDER if s not in forced for h in choices[s] if ab_meets(h, g, s)]
@@ -250,11 +255,11 @@ for cls in ["Hunter", "Titan", "Warlock"]:
     opts, bw = BAL[cls]
     parts = defaultdict(list)
     for name, subs in opts:
-        R = rule(name); A = ARM[name]; od = odds(R, subs, bw)
+        R = rule(name); A = ARM[name]; od = odds(R, subs, bw, cls)
         tags, ment = set(A["t"]), A["m"]
         for el in subs:
             mass = od[el] / len(opts)
-            cnts = defaultdict(Counter); n = 40 if (R and strict_fits(R, el)) else 0
+            cnts = defaultdict(Counter); n = 40 if (R and strict_fits(R, el, cls)) else 0
             for _ in range(n):
                 for s_, h_ in forced_for(R, el, cls, tags, ment).items(): cnts[s_][h_] += 1
             for s_ in SLOTS_ORDER:

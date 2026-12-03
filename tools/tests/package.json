@@ -3,7 +3,7 @@
   "private": true,
   "description": "Page tests for index.html and build.html (jsdom with a mocked Bungie API). See CLAUDE.md.",
   "scripts": {
-    "test": "for f in *.test.js; do echo \"== $f\"; node \"$f\" | grep -E '^(PASS|FAIL|OK|ALL PASSED)' || exit 1; done"
+    "test": "node run-all.js"
   },
   "dependencies": {
     "fake-indexeddb": "^6.2.8",
