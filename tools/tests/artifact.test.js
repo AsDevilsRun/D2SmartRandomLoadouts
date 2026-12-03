@@ -2,8 +2,10 @@ const { load } = require("./harness");
 const assert = require("assert");
 // Artifact: rolled last from the build; 7 slots (2 take tier I, 3 take I-II, 2 take I-III); perks need what their row lists;
 // better perks and better-fitting artifacts are much more likely; equipping clears a wanted perk out of the wrong slot first.
-(async () => {
-  const h = await load("build.html");
+const fs = require("fs"), path = require("path");
+const PAGES = ["build.html", ...(fs.existsSync(path.join(__dirname, "..", "..", "beta", "build.html")) ? ["beta/build.html"] : [])];
+async function check(page) {
+  const h = await load(page);
   const r = JSON.parse(await h.ev(`(async () => {
     log = () => {};
     const out = {};
@@ -18,9 +20,11 @@ const assert = require("assert");
       const sockets = tiers.map((t, idx) => ({ idx, empty: 99, options: rows.filter(p => rank[p.col] <= rank[t]).map(p => hash[p.name]) }));
       return { item: { id: "A" + name, hash: next + 1000, owner: selectedChar(), equipped: true }, name, icon: "", sockets, cur, hash };
     };
+    // Pages with the artifact cache (artifactsFor) keep what loadArtifacts returned; clear it whenever the test swaps loadArtifacts.
+    const clearArts = () => { if (typeof artCache !== "undefined") artCache.items = null; };
     state.plugDefs[99] = { n: "Empty Artifact Slot", ch: 0 };
     const npa = fake("NPA Repulsion Regulator"), censer = fake("Queensfoil Censer");
-    loadArtifacts = async () => [npa, censer];
+    loadArtifacts = async () => [npa, censer]; clearArts();
     state.plugDefs[811] = { n: "Ballistic Slam" }; state.plugDefs[812] = { n: "Thundercrash" }; state.plugDefs[813] = { n: "Pulse Grenade" };
     const sub = (name, element) => ({ charId: selectedChar(), element, info: { element, s: { def: { name } } },
       abilities: [{ kind: "grenades", hash: 813 }, { kind: "melee", hash: 811 }, { kind: "supers", hash: 812 }], aspects: [], fragments: [], tags: ["amplified", "jolt"] });
@@ -62,18 +66,18 @@ const assert = require("assert");
     out.needleArc = rate("NPA Repulsion Regulator/Conductive Cosmic Needle");
     // Energy Acceleration needs a weapon with Micro-Missile Frame (read from the weapon's plugged sockets).
     const curio = fake("Implement of Curiosity");
-    loadArtifacts = async () => [curio];
+    loadArtifacts = async () => [curio]; clearArts();
     const ea = async () => { let c = 0; for (let k = 0; k < 150; k++) { const a = await rollArtifact(selectedChar()); if (a.perks.some(p => p.name === "Energy Acceleration")) c++; } return c; };
     state.socketData = { sockets: {} };
     out.eaWithout = await ea();
     state.plugDefs[9300] = { n: "Micro-Missile Frame" };
     state.socketData = { sockets: { [state.roll.weapons[1].id]: { sockets: [{ plugHash: 9300 }] } } };
     out.eaWith = await ea();
-    loadArtifacts = async () => [npa, censer];
+    loadArtifacts = async () => [npa, censer]; clearArts();
     // Elemental Supercharger needs an Overload weapon matching the super's element (Thundercrash here: Arc).
     state.roll.subclass = sub("Striker", 2);
     const tablet = fake("Tablet of Ruin");
-    loadArtifacts = async () => [tablet];
+    loadArtifacts = async () => [tablet]; clearArts();
     const es = async () => { let c = 0; for (let k = 0; k < 150; k++) { const a = await rollArtifact(selectedChar()); if (a.perks.some(p => p.name === "Elemental Supercharger")) c++; } return c; };
     state.champs = {};
     out.esNone = await es();
@@ -84,12 +88,24 @@ const assert = require("assert");
     state.champs = { [byName("Arc Rocket").id]: new Set(["overload"]) };
     out.esMatch = await es();
     // Boost: Argent Ordnance (Boost 10) with a rocket nearly always takes a tier III slot on Queensfoil Censer.
-    loadArtifacts = async () => [censer];
+    loadArtifacts = async () => [censer]; clearArts();
     let ao = 0;
     for (let k = 0; k < 150; k++) { const a = await rollArtifact(selectedChar()); if (a.perks.some(p => p.name === "Argent Ordnance")) ao++; }
     out.argentOrdnance = ao / 150;
     state.champs = {};
-    loadArtifacts = async () => [npa, censer];
+    loadArtifacts = async () => [npa, censer]; clearArts();
+    // Cache: rolls read the artifacts once, until the inventory is reloaded (a new state.items).
+    out.hasCache = typeof artifactsFor !== "undefined";
+    if (out.hasCache) {
+      let reads = 0;
+      loadArtifacts = async () => { reads++; return [npa, censer]; }; clearArts();
+      for (let k = 0; k < 3; k++) await rollArtifact(selectedChar());
+      out.cacheReads = reads;
+      state.items = state.items.slice();
+      await rollArtifact(selectedChar());
+      out.cacheReadsAfterReload = reads;
+      loadArtifacts = async () => [npa, censer]; clearArts();
+    }
     // Off: no artifact.
     state.rules.artifact = false; await rerollArtifact(); out.off = state.roll.artifact; state.rules.artifact = true;
     // Equipping: Volatile Flow (tier I) sits in slot 6 but is wanted in slot 0, Supernova goes in slot 6; slot 2 is already right.
@@ -124,8 +140,12 @@ const assert = require("assert");
   assert.equal(r.esWrongEl, 0, "of the super's element");
   assert(r.esMatch > 0, "rolls with an Arc Overload weapon and an Arc super");
   assert(r.argentOrdnance > 0.8, "Boost makes Argent Ordnance near-certain with a rocket");
+  if (r.hasCache) { assert.equal(r.cacheReads, 1, "three rolls read the artifacts once"); assert.equal(r.cacheReadsAfterReload, 2, "a reloaded inventory reads again"); }
   assert.equal(r.off, null);
   assert.deepEqual(r.problems, []);
   assert.deepEqual(r.calls, [[6, "Empty Artifact Slot"], [0, "Volatile Flow"], [6, "Supernova"]]);
+}
+(async () => {
+  for (const page of PAGES) await check(page);
   console.log("OK");
 })().catch(e => { console.log("FAIL", e.message.slice(0, 800)); process.exit(1); });

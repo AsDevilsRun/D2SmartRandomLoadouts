@@ -11,6 +11,7 @@ A Destiny 2 loadout randomizer served by GitHub Pages straight from this repo (n
 - `core.js`: everything both pages share (Bungie API, sign-in, caches, inventory, subclass sockets, weapon rolling, equipping, rendering). Each page defines `PAGE` before loading it.
 - `data/*.csv`: all tags, tiers and synergy rules, read by `build.html` on every load. See `data/README.md`.
 - `tools/`: the roll simulation and the page tests (below). Not used by the site.
+- `beta/build.html` (temporary, while a change is being tried): the next `build.html` with `<base href="../">`, so it uses the live `core.js` and `data/`. Try it at `…/beta/build.html` after signing in on the live site (sign-in always returns to the live page; the token is shared). Now: the artifact list is read once per character (`artifactsFor`). When it's approved, copy it over `build.html` without the `<base>` line and its comment, and delete `beta/`. While it exists, `artifact.test.js` also runs on it, and a `core.js` version bump must be made in it too.
 
 Everything runs in the visitor's browser: HTML is layout, CSS is styling, all logic is JavaScript.
 
