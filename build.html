@@ -178,7 +178,7 @@ const PAGE = {
   busyIds: ["btnRollArmorSub", "btnRollArtifact"],
 };
 </script>
-<script src="core.js?v=6"></script>
+<script src="core.js?v=7"></script>
 <script>
 "use strict";
 
@@ -532,7 +532,9 @@ function rerollWeaponSlotPaired(rules, E, bucket, need = null, forceNeed = false
    picked before any weighting, so balancing can only lower their other appearances. */
 const BALANCE_BUILDS_PER_ARMOR = 20;   // simulated builds for each exotic armor piece (stratified: every piece gets the same number)
 const BALANCE_VERSION = 2;
-const wbal = { key: "", f: null };   // current factors, by normalized exotic name
+const wbal = { key: "", f: null, failKey: "", fails: 0 };   // current factors, by normalized exotic name; failures per key
+/* A failed balancing run (often a Bungie hiccup) is retried on the next rolls, at most BALANCE_TRIES times per key. */
+const BALANCE_TRIES = 3;
 let wbalRaw = false;                 // true while simulating: weights without factors
 const balanceFactor = i => {
   if (wbalRaw || !wbal.f || !isExo(i)) return 1;
@@ -608,7 +610,7 @@ function balanceShares(builds, f, n) {
 
 async function ensureWeaponBalance(cid, cls) {
   const key = balanceKey(cls);
-  if (wbal.key === key) return;
+  if (wbal.key === key || (wbal.failKey === key && wbal.fails >= BALANCE_TRIES)) return;
   const cached = await idb.get(key);
   if (cached) { wbal.key = key; wbal.f = cached; return; }
   log(`Balancing exotic weapons for ${CLASS_NAME[cls]} (once, until your data or inventory changes)…`);
@@ -635,8 +637,9 @@ async function ensureWeaponBalance(cid, cls) {
     }
   } catch (e) {
     log = quietLog;
-    log("Couldn't balance exotic weapons; rolling without balancing: " + e.message);
-    wbal.key = key; wbal.f = null;
+    wbal.fails = wbal.failKey === key ? wbal.fails + 1 : 1; wbal.failKey = key;
+    log(`Couldn't balance exotic weapons; rolling without balancing${wbal.fails < BALANCE_TRIES ? " (the next roll tries again)" : ""}: ` + e.message);
+    wbal.key = ""; wbal.f = null;
     return;
   } finally {
     log = quietLog; wbalRaw = false;
@@ -840,17 +843,22 @@ function forceRulePicks(rule, info, w, onMiss) {
    are worked out from those directly (only the synergy rules' own picks are sampled, ABILITY_RULE_SAMPLES times).
    Abilities a synergy row requires are picked before any weighting, so they can end up above an even share. */
 const ABILITY_RULE_SAMPLES = 40;
-const abal = { key: "", f: new Map() };   // "<subclass item id>|<socket index>" -> Map(plug hash -> factor)
+const abal = { key: "", f: new Map(), failKey: "", fails: 0 };   // "<subclass item id>|<socket index>" -> Map(plug hash -> factor)
 const abilityFactor = (info, idx, h) => abal.f.get(info.s.id + "|" + idx)?.get(h) ?? 1;
 
 async function ensureAbilityBalance(cid, cls) {
   const key = balanceKey(cls).replace(/^wbal\d+/, "abal1");
-  if (abal.key === key) return;
-  abal.key = key; abal.f = new Map();
+  if (abal.key === key || (abal.failKey === key && abal.fails >= BALANCE_TRIES)) return;
+  abal.key = ""; abal.f = new Map();
   let opt;
-  try { opt = await subclassOptions(cid, cls); } catch (e) { log("Couldn't balance abilities: " + e.message); return; }
+  try { opt = await subclassOptions(cid, cls); }
+  catch (e) {
+    abal.fails = abal.failKey === key ? abal.fails + 1 : 1; abal.failKey = key;
+    log(`Couldn't balance abilities${abal.fails < BALANCE_TRIES ? " (the next roll tries again)" : ""}: ` + e.message);
+    return;
+  }
   const { infos, options } = opt;
-  if (!options.length) return;
+  if (!options.length) { abal.key = key; return; }
   const sw = balanceSubclassWeights(options, infos);
   const parts = new Map();   // socket key -> [{mass, forced: [[h, p]], free, w: [[h, weight]]}]
   for (const o of options) {
@@ -896,6 +904,7 @@ async function ensureAbilityBalance(cid, cls) {
     }
     abal.f.set(sk, f);
   }
+  abal.key = key;
   log(`Abilities balanced for ${CLASS_NAME[cls]} (${parts.size} ability slots across ${infos.length} subclasses).`);
 }
 

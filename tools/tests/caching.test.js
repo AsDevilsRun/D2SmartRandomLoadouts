@@ -17,6 +17,28 @@ const assert = require("assert");
     out.newLines = $("log").textContent.split("\\n").length - before;
     out.summary = $("log").textContent.split("\\n")[0];
     bungie = realBungie;
+    // Refused lookups are asked once per page load, not on every call; a good hash in the same call is still fetched.
+    const asked = [];
+    bungie = async p => { asked.push(p); if (p.includes("/401/")) throw new Error("DestinyItemNotFound: not found"); return { displayProperties: { name: "Y" } }; };
+    await fetchEntities("p", [401, 402], slimPlug);
+    await fetchEntities("p", [401, 403], slimPlug);
+    out.refusedAsked = asked.filter(p => p.includes("/401/")).length;
+    out.goodAsked = asked.filter(p => p.includes("/402/") || p.includes("/403/")).length;
+    bungie = realBungie;
+    // Balancing that fails is retried on the next roll, up to BALANCE_TRIES times per key; it stays set once it works.
+    const realOptions = subclassOptions; let optCalls = 0, failing = true;
+    subclassOptions = async (...a) => { optCalls++; if (failing) throw new Error("socket lookup timed out"); return { infos: [], names: [], options: [] }; };
+    for (let k = 0; k < 5; k++) await ensureAbilityBalance(selectedChar(), selectedClass());
+    out.abalTries = optCalls;
+    abal.failKey = ""; failing = false; optCalls = 0;
+    await ensureAbilityBalance(selectedChar(), selectedClass());
+    await ensureAbilityBalance(selectedChar(), selectedClass());
+    out.abalAfterOk = optCalls;
+    failing = true; optCalls = 0; wbal.key = ""; wbal.failKey = "";
+    const realGet = idb.get; idb.get = async () => undefined;   // no saved factors
+    for (let k = 0; k < 5; k++) await ensureWeaponBalance(selectedChar(), selectedClass());
+    out.wbalTries = optCalls; out.wbalOff = wbal.f === null && wbal.key === "";
+    idb.get = realGet; subclassOptions = realOptions; abal.key = ""; abal.failKey = ""; wbal.failKey = "";
     // log cap
     for (let k = 0; k < 1000; k++) log("x" + k);
     out.logLines = $("log").textContent.trim().split("\\n").length;
@@ -52,6 +74,9 @@ const assert = require("assert");
   console.log(r);
   assert.equal(r.calls, 1); assert.match(r.fetched, /\/222\//);
   assert.equal(r.newLines, 2); assert.match(r.summary, /3 lookups failed \(first: \d+: down\)/);
+  assert.equal(r.refusedAsked, 1, "refused lookup asked once"); assert.equal(r.goodAsked, 2, "good lookups still fetched");
+  assert.equal(r.abalTries, 3, "ability balancing retried up to 3 times"); assert.equal(r.abalAfterOk, 1, "ability balancing kept once it works");
+  assert.equal(r.wbalTries, 3, "weapon balancing retried up to 3 times"); assert(r.wbalOff, "weapon balancing off after failures");
   assert.equal(r.logLines, 400); assert(r.newest);
   assert(r.noRule); assert(r.dimGone);
   assert.deepEqual(r.empty, [true, true, true, false, false]);

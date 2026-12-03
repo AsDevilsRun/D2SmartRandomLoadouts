@@ -300,6 +300,10 @@ const idb = {
   },
 };
 
+/* Lookups Bungie refused this session (prefix + hash), so each is asked once per page load, not on every roll.
+   Never saved: a reload tries again. */
+const failedLookups = new Set();
+
 /* Per-item definition lookups (subclass sockets, plug details), cached per manifest version. Shared by both pages. */
 const entCache = {
   key: "", data: {}, saving: null, dirty: false,
@@ -326,11 +330,13 @@ async function fetchEntities(prefix, hashes, slimFn, type = "DestinyInventoryIte
   await entCache.open();
   // Plugs from the bulk definition download are already known; only look up the rest.
   const known = h => (prefix + h) in entCache.data || (prefix === "p" && h in state.plugDefs);
-  const missing = [...new Set(hashes)].filter(h => h && !known(h));
+  const missing = [...new Set(hashes)].filter(h => h && !known(h) && !failedLookups.has(prefix + h));
   if (!missing.length) return;
   log(`Looking up ${missing.length} definitions…`);
   await runPool(missing, 6, async h => {
-    const d = await bungie(`/Destiny2/Manifest/${type}/${h}/`);
+    let d;
+    try { d = await bungie(`/Destiny2/Manifest/${type}/${h}/`); }
+    catch (e) { if (!/^Session expired/.test(e.message)) failedLookups.add(prefix + h); throw e; }
     entCache.data[prefix + h] = slimFn(d);
   });
   entCache.save();
