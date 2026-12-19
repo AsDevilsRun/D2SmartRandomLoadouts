@@ -6,6 +6,8 @@
 const CONFIG = {
   apiKey:   "9c6618593f804a6a9fff215fa6804154",
   clientId: "56646",
+  // Confidential client secret, public by necessity like DIM's. Empty: no refresh tokens, sign-in lasts about an hour.
+  clientSecret: "nQboIM4Otj0N5yjyFApkrBkAwP0YYJLAwo5tQ8ZmaAs",
 };
 /* ================================================== */
 
@@ -92,22 +94,31 @@ const state = {
 };
 
 /* ---------- Bungie API ---------- */
-async function bungie(path, { method = "GET", body } = {}) {
+// Bungie error codes that mean the access token is bad (DIM's list): WebAuthModuleAsyncFailed, WebAuthRequired,
+// AuthorizationCodeInvalid, AccessTokenHasExpired, AuthorizationCodeStale, AuthorizationRecordExpired / Revoked.
+const BAD_TOKEN_CODES = new Set([22, 99, 2106, 2111, 2122, 2123, 2124]);
+
+async function bungie(path, { method = "GET", body } = {}, retried = false) {
   const headers = { "X-API-Key": CONFIG.apiKey };
-  if (state.token) headers.Authorization = "Bearer " + state.token.access;
+  const used = state.token ? (await activeToken()).access : null;
+  if (used) headers.Authorization = "Bearer " + used;
   if (body) headers["Content-Type"] = "application/json";
+  // Bungie refused the token: renew it and try once more (another request may already have renewed it).
+  const badToken = () => {
+    if (retried || !state.token?.refresh) throw sessionExpired();
+    if (state.token.access === used) state.token.expires = 0;
+    return bungie(path, { method, body }, true);
+  };
   for (let attempt = 0; attempt < 4; attempt++) {
     const res = await fetch(API + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
-    if (res.status === 401) throw sessionExpired();
+    if (res.status === 401) return badToken();
     let json;
     try { json = await res.json(); } catch { throw new Error(`HTTP ${res.status} from ${path}`); }
     if (json.ErrorCode === 1) {
       if (json.ThrottleSeconds > 0) await sleep(json.ThrottleSeconds * 1000);
       return json.Response;
     }
-    if (json.ErrorStatus === "WebAuthRequired" || json.ErrorCode === 99) {
-      throw sessionExpired();
-    }
+    if (json.ErrorStatus === "WebAuthRequired" || BAD_TOKEN_CODES.has(json.ErrorCode)) return badToken();
     if (json.ThrottleSeconds > 0) { await sleep(json.ThrottleSeconds * 1000); continue; }
     throw new Error(`${json.ErrorStatus}: ${json.Message}`);
   }
@@ -137,7 +148,10 @@ async function runPool(items, n, fn) {
 }
 
 /* ---------- auth ---------- */
-/* Tokens from a public client last about an hour and can't be refreshed: drop the token and show the sign-in button. */
+/* Token in state.token and localStorage d2r_token: { access, expires, refresh?, refreshExpires? } (times in ms).
+   With CONFIG.clientSecret the app is a confidential client, as DIM is: the access token lasts about an hour and the
+   refresh token 90 days, and Bungie sends a new refresh token with each refresh. Without one, there's no refresh token.
+   A session that can't be renewed drops the token and shows the sign-in button. */
 function sessionExpired() {
   signOut(false);
   const si = $("signin");
@@ -158,6 +172,55 @@ function signOut(reload = true) {
   if (reload) location.reload();
 }
 
+const TOKEN_URL = API + "/App/OAuth/Token/";
+// Token-endpoint failures that mean the refresh token itself is no good (DIM's list). Others keep the token.
+const FATAL_TOKEN_ERRORS = new Set(["RefreshTokenNotYetValid", "AccessTokenHasExpired", "AuthorizationCodeInvalid",
+  "AuthorizationRecordExpired", "AuthorizationRecordRevoked", "AuthorizationCodeStale"]);
+
+/* POST to Bungie's token endpoint; saves and returns the new token. Throws an Error with .status, .desc, .offline. */
+async function tokenRequest(params) {
+  const form = new URLSearchParams({ ...params, client_id: CONFIG.clientId });
+  if (CONFIG.clientSecret) form.set("client_secret", CONFIG.clientSecret);
+  let res;
+  try { res = await fetch(TOKEN_URL, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: form }); }
+  catch (e) { e.offline = true; throw e; }
+  let j = {};
+  try { j = await res.json(); } catch { /* handled below */ }
+  if (!j.access_token) {
+    const e = new Error(j.error_description || j.error || `HTTP ${res.status}`);
+    e.status = res.status; e.desc = j.error_description || ""; e.code = j.ErrorCode;
+    throw e;
+  }
+  const now = Date.now();
+  const t = { access: j.access_token, expires: now + (j.expires_in - 60) * 1000 };
+  if (j.refresh_token) { t.refresh = j.refresh_token; t.refreshExpires = now + (j.refresh_expires_in - 60) * 1000; }
+  state.token = t;
+  store.set("d2r_token", t);
+  return t;
+}
+
+/* One refresh at a time: requests that find the access token expired all wait on the same one. */
+let refreshing = null;
+function refreshToken() {
+  if (!refreshing) refreshing = (async () => {
+    const t = state.token;
+    if (!t?.refresh || t.refreshExpires <= Date.now()) throw sessionExpired();
+    try { return await tokenRequest({ grant_type: "refresh_token", refresh_token: t.refresh }); }
+    catch (e) {
+      const fatal = FATAL_TOKEN_ERRORS.has(e.desc) || [2106, 2110, 2111, 2122, 2123, 2124].includes(e.code)
+        || e.status === 400 || e.status === 401 || e.status === 403;
+      if (e.offline || e.desc === "SystemDisabled" || !fatal) throw new Error(`Couldn't renew the Bungie sign-in (${e.offline ? "no connection" : e.message}). Try again shortly.`);
+      throw sessionExpired();
+    }
+  })().finally(() => { refreshing = null; });
+  return refreshing;
+}
+
+async function activeToken() {
+  if (state.token.expires > Date.now()) return state.token;
+  return refreshToken();
+}
+
 async function handleRedirect() {
   const p = new URLSearchParams(location.search);
   const code = p.get("code");
@@ -167,16 +230,8 @@ async function handleRedirect() {
   const expected = store.get("d2r_oauth_state");
   store.del("d2r_oauth_state");
   if (!expected || st !== expected) throw new Error("Sign-in state mismatch. Sign in again.");
-  const res = await fetch(API + "/App/OAuth/Token/", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ grant_type: "authorization_code", code, client_id: CONFIG.clientId }),
-  });
-  let j = {};
-  try { j = await res.json(); } catch { /* handled below */ }
-  if (!j.access_token) throw new Error("Token exchange failed: " + (j.error_description || j.error || `HTTP ${res.status}`));
-  state.token = { access: j.access_token, expires: Date.now() + (j.expires_in - 60) * 1000 };
-  store.set("d2r_token", state.token);
+  try { await tokenRequest({ grant_type: "authorization_code", code }); }
+  catch (e) { throw new Error("Token exchange failed: " + (e.offline ? "no connection" : e.message)); }
 }
 
 /* ---------- definitions ---------- */
@@ -1022,6 +1077,25 @@ function populateChars() {
 const selectedChar = () => $("charSelect").value;
 const selectedClass = () => state.characters[selectedChar()]?.classType;
 
+/* Rule "Random class": before a full roll, pick a class evenly among the account's classes (1 in 3 with all three),
+   then that class's most recently played character, and switch the Character dropdown to it. */
+function pickRandomClass() {
+  if (!state.rules.randomClass) return;
+  const latest = {};
+  for (const [cid, c] of Object.entries(state.characters)) {
+    const cur = latest[c.classType];
+    if (!cur || new Date(c.dateLastPlayed) > new Date(state.characters[cur].dateLastPlayed)) latest[c.classType] = cid;
+  }
+  const classes = Object.keys(latest);
+  if (classes.length < 2) return;
+  const cid = latest[pick(classes)];
+  if (cid !== selectedChar()) {
+    $("charSelect").value = cid;
+    $("charSelect").onchange();
+  }
+  log(`Random class: ${CLASS_NAME[state.characters[cid].classType]}.`);
+}
+
 /* ---------- equipping ---------- */
 async function transfer(item, toVault, charId) {
   await bungie("/Destiny2/Actions/Items/TransferItem/", {
@@ -1369,7 +1443,7 @@ async function init(afterProfile) {
     if (ret && state.token) { store.del("d2r_return"); location.replace(ret); return; }
   } catch (e) { log("Error: " + e.message); }
   const t = store.get("d2r_token");
-  if (!state.token && t && t.expires > Date.now()) state.token = t;
+  if (!state.token && t && (t.expires > Date.now() || (t.refresh && t.refreshExpires > Date.now()))) state.token = t;
   if (!state.token) { $("signin").hidden = false; return; }
   $("app").hidden = false;
   await busy(async () => {

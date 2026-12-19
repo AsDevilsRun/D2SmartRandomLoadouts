@@ -61,6 +61,7 @@ async function load(page, opts = {}) {
     url = String(url); calls.push({ url, body: init.body });
     if (/^data\/[\w]+\.csv$/.test(url)) { const fs = require("fs"); const f = path.join(REPO, url); return fs.existsSync(f) ? { ok: true, status: 200, text: async () => fs.readFileSync(f, "utf8") } : { ok: false, status: 404, text: async () => "" }; }
     if (opts.expireOn && url.includes(opts.expireOn)) return { ok: false, status: 401, json: async () => ({}) };
+    if (url.includes("/App/OAuth/Token/")) { const r = opts.tokenEndpoint ? opts.tokenEndpoint(new URLSearchParams(String(init.body))) : { status: 400, body: {} }; return { ok: r.status === 200, status: r.status, json: async () => r.body }; }
     if (url.includes("GetMembershipsForCurrentUser")) return api({ destinyMemberships: [{ membershipId: "1", membershipType: 3, displayName: "Tester" }], primaryMembershipId: "1" });
     if (url.endsWith("/Destiny2/Manifest/")) return api({ version: "v1", jsonWorldComponentContentPaths: { en: { DestinyInventoryItemLiteDefinition: "/lite.json", DestinySandboxPerkDefinition: "/perks.json", DestinyCollectibleDefinition: "/coll.json" } } });
     if (url.endsWith("/lite.json")) { calls.lite = (calls.lite || 0) + 1; return ok(d); }
@@ -94,7 +95,7 @@ async function load(page, opts = {}) {
       w.fetch = fetchMock;
       const fake = require("fake-indexeddb");
       w.indexedDB = opts.idb || fake.indexedDB;
-      w.localStorage.setItem("d2r_token", JSON.stringify({ access: "t", expires: Date.now() + 3600e3 }));
+      w.localStorage.setItem("d2r_token", JSON.stringify(opts.token || { access: "t", expires: Date.now() + 3600e3 }));
       for (const [k, v] of Object.entries(opts.ls || {})) w.localStorage.setItem(k, v);
       w.navigator.clipboard = { writeText: async () => {} };
     },
