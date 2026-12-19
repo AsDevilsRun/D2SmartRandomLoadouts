@@ -70,7 +70,7 @@ Everything runs in the visitor's browser: HTML is layout, CSS is styling, all lo
 
 ## Open items
 
-- **90-day sign-in** (code done in core.js v9, not live): the owner chose to convert the current Bungie app to Confidential (about 4 users; brief downtime is fine) rather than make a new one. Steps: switch the app type in the Bungie portal, put the client secret in `CONFIG.clientSecret`, update `tools/tests/fixtures/core_version.json` with the hash `version.test.js` prints (bump `?v=` too if v9 is already live), push. Until the push, sign-in on the live site fails (the old code doesn't send the secret).
+- **90-day sign-in** (live since commit 8a9ff5e; the Bungie app was converted to Confidential, as the owner chose: about 4 users, brief downtime was fine): not yet confirmed against the real Bungie. Still to check: a first real sign-in works, and rolling still works after the first hour without signing in again (the refresh). If sign-in fails, the log shows "Token exchange failed: …".
 - Saved exotic weapon factors don't recalculate when the player unlocks a new aspect or fragment; ability factors recalculate on any weapon inventory change (cheap).
 - **Exotic class item perks** (very far back burner; don't raise unprompted): today Relativism / Stoicism / Solipsism roll as plain exotic armor (Prismatic only) and keep whatever perks the picked copy has. Weighting by their Spirit perks would mean a tag set and synergy row per perk (each copies another exotic, including the other classes'), pairs of rows that must be met together, per-copy socket reads, and a new parity model (owned perk pairs vary per player). That roughly doubles the synergy work for about 2% of a class's rolls. Revisit only if exotic armor in general moves to rolled perks.
 
