@@ -952,6 +952,21 @@ function itemRow(i, sub, action) {
   return tr;
 }
 
+/* "(equipped)" after a section's heading while it shows what's equipped rather than a roll. */
+function showFromEquipped(tableId, on) {
+  const h = $(tableId)?.closest(".card")?.querySelector("h2");
+  if (!h) return;
+  let tag = h.querySelector(".from-equipped");
+  if (!tag) {
+    tag = document.createElement("span");
+    tag.className = "muted from-equipped";
+    tag.textContent = " (equipped)";
+    tag.style.fontWeight = "normal";
+    h.insertBefore(tag, h.querySelector("button"));
+  }
+  tag.hidden = !on;
+}
+
 /* Bungie's strand class-ability and movement icons are the wrong color; DIM applies the same filter. */
 const STRAND_WRONG_COLOR = [2480042224, 2552562702, 2200902275, 2139679542, 1979332108, 3728449707];
 function iconRow(label, icon, value, plugHash) {
@@ -1000,7 +1015,8 @@ function renderRoll() {
   note.textContent = pulls.map(pullText).join(" ");
   const all = [...(state.roll.weapons || []), ...(state.roll.armor || [])];
   $("dimString").value = all.map(i => i.virtual ? `exactname:"${i.def.name}"` : "id:" + i.id).join(" or ");
-  $("btnEquip").disabled = !(all.length || r);
+  $("btnEquip").disabled = !(rolledAnything() || (PAGE.rolledExtra && PAGE.rolledExtra()));
+  for (const [key, table] of [["subclass", "subclassTable"], ["weapons", "weaponTable"], ["armor", "armorTable"]]) showFromEquipped(table, isFromEquipped(key));
   if (PAGE.updateButtons) PAGE.updateButtons(isBusy);
 }
 
@@ -1079,7 +1095,7 @@ const selectedClass = () => state.characters[selectedChar()]?.classType;
 
 /* Rule "Random class": before a full roll, pick a class evenly among the account's classes (1 in 3 with all three),
    then that class's most recently played character, and switch the Character dropdown to it. */
-function pickRandomClass() {
+async function pickRandomClass() {
   if (!state.rules.randomClass) return;
   const latest = {};
   for (const [cid, c] of Object.entries(state.characters)) {
@@ -1091,7 +1107,7 @@ function pickRandomClass() {
   const cid = latest[pick(classes)];
   if (cid !== selectedChar()) {
     $("charSelect").value = cid;
-    $("charSelect").onchange();
+    await switchChar();
   }
   log(`Random class: ${CLASS_NAME[state.characters[cid].classType]}.`);
 }
@@ -1298,10 +1314,11 @@ async function equipRoll() {
   const cls = selectedClass();
   const toast = makeToast(`Applying to ${CLASS_NAME[cls]}…`);
   const problems = [];
-  const sub = state.roll.subclass && state.roll.subclass.charId === cid ? state.roll.subclass : null;
-  if (state.roll.subclass && !sub) log("Subclass roll is for a different character; skipping subclass.");
-  const weapons = state.roll.weapons || [];
-  let armor = state.roll.armor || [];
+  // Sections still showing what's equipped (nothing rolled there) are left as they are.
+  const sub = state.roll.subclass && state.roll.subclass.charId === cid && !isFromEquipped("subclass") ? state.roll.subclass : null;
+  if (state.roll.subclass && state.roll.subclass.charId !== cid) log("Subclass roll is for a different character; skipping subclass.");
+  const weapons = isFromEquipped("weapons") ? [] : state.roll.weapons || [];
+  let armor = isFromEquipped("armor") ? [] : state.roll.armor || [];
   if (armor.length && state.roll.armorClass !== cls) {
     log("Armor roll is for a different class; skipping armor.");
     armor = [];
@@ -1366,8 +1383,11 @@ async function equipRoll() {
       problems.push(...sp.map(p => "Subclass: " + p));
     }
     if (extra) await extra(problems);
-    state.roll.weapons = state.roll.weapons?.map(i => byId.get(i.id) || i) || null;
-    state.roll.armor = state.roll.armor?.map(i => byId.get(i.id) || i) || null;
+    for (const key of ["weapons", "armor"]) {
+      const from = isFromEquipped(key);
+      state.roll[key] = state.roll[key]?.map(i => byId.get(i.id) || i) || null;
+      if (from) state.fromEquipped[key] = state.roll[key];
+    }
   } catch (e) {
     problems.push(e.message);
   }
@@ -1382,7 +1402,7 @@ function setBusy(b) {
   isBusy = b;
   for (const id of BUSY_IDS) if ($(id)) $(id).disabled = b;
   for (const el of document.querySelectorAll("[data-reroll]")) el.disabled = b;
-  if (!b) $("btnEquip").disabled = !((state.roll.weapons || []).length || (state.roll.armor || []).length || state.roll.subclass);
+  if (!b) $("btnEquip").disabled = !(rolledAnything() || (PAGE.rolledExtra && PAGE.rolledExtra()));
   if (PAGE.updateButtons) PAGE.updateButtons(b); // build.html: partial rolls need a full build first
 }
 
@@ -1399,19 +1419,73 @@ async function weaponElement(cid) {
   return await equippedElement(cid);
 }
 
+/* ---------- starting from what's equipped ----------
+   A section with nothing rolled for the selected character shows what that character has equipped, so partial rolls can start
+   from it. state.fromEquipped holds the objects put there; a section is "from equipped" while state.roll still holds that same
+   object (any roll assigns a new one). Equip skips those sections, and Refresh or a character switch fills them again. */
+const isFromEquipped = key => !!state.roll[key] && state.fromEquipped?.[key] === state.roll[key];
+const rolledAnything = () => ["weapons", "armor", "subclass"].some(k => !isFromEquipped(k) && (k === "subclass" ? !!state.roll.subclass : (state.roll[k] || []).length));
+
+/* The equipped subclass in the shape rollSubclass returns. */
+async function equippedSubclass(cid) {
+  const infos = await getSubclassInfo(cid);
+  const info = infos.find(x => x.s.equipped);
+  if (!info) return null;
+  const abilities = [];
+  for (const idx of [...info.groups.supers, ...info.groups.abilities]) {
+    const hash = info.cur[idx];
+    if (!hash || isEmptyPlug(hash)) continue;
+    abilities.push({ idx, hash, kind: info.groups.supers.includes(idx) ? "supers" : (plugKind(hash) || "ability") });
+  }
+  const plugged = idxs => [...new Set(idxs.map(idx => info.cur[idx]).filter(h => h && !isEmptyPlug(h)))];
+  const superHash = abilities.find(a => a.kind === "supers")?.hash || 0;
+  return { charId: cid, info, abilities, aspects: plugged(info.groups.aspects), fragments: plugged(info.groups.fragments), element: resolveElement(infos, info, superHash) };
+}
+
+async function fillFromEquipped() {
+  const cid = selectedChar(), cls = selectedClass();
+  if (!cid) return;
+  const from = state.fromEquipped = state.fromEquipped || {};
+  const open = (key, mine) => !state.roll[key] || isFromEquipped(key) || !mine;
+  const eq = state.items.filter(i => i.owner === cid && i.equipped);
+  const slots = buckets => { const list = buckets.map(b => eq.find(i => i.def.bucket === b)); return list.every(Boolean) ? list : null; };
+  if (open("weapons", (state.roll.weapons || []).length)) {
+    state.roll.weapons = from.weapons = slots(WEAPON_BUCKETS);
+  }
+  if (open("armor", (state.roll.armor || []).length && state.roll.armorClass === cls)) {
+    state.roll.armor = from.armor = slots(ARMOR_BUCKETS);
+    state.roll.armorClass = cls;
+    state.roll.mods = null;
+  }
+  if (open("subclass", state.roll.subclass?.charId === cid)) {
+    state.roll.subclass = from.subclass = null;
+    if (eq.some(i => i.def.itemType === ITEMTYPE_SUBCLASS)) {
+      let sub = null;
+      try { sub = await equippedSubclass(cid); } catch (e) { log("Couldn't read the equipped subclass: " + e.message); }
+      if (sub && PAGE.equippedSubclass) PAGE.equippedSubclass(sub); // build.html: tags
+      if (!state.roll.subclass) state.roll.subclass = from.subclass = sub;
+    }
+  }
+  if (PAGE.fillExtra) await PAGE.fillExtra(cid); // build.html: artifact
+}
+
+/* Character dropdown changed: drop what belongs to the other character, then show what this one has equipped. */
+async function switchChar() {
+  const cid = selectedChar();
+  if (state.roll.subclass && state.roll.subclass.charId !== cid) state.roll.subclass = null;
+  if (state.roll.armor && state.roll.armorClass !== selectedClass()) { state.roll.armor = null; state.roll.mods = null; }
+  renderExoticList("a");
+  await fillFromEquipped();
+  renderRoll();
+}
+
 /* Buttons and settings both pages share. Each page wires its own roll buttons, then calls this. */
 function wireCommon() {
   $("btnSignIn").onclick = signIn;
   $("btnSignOut").onclick = () => signOut(true);
-  $("btnRefresh").onclick = () => busy(async () => { await loadProfile(); populateChars(); renderExoticList("w"); renderExoticList("a"); renderRoll(); });
+  $("btnRefresh").onclick = () => busy(async () => { await loadProfile(); populateChars(); renderExoticList("w"); renderExoticList("a"); await fillFromEquipped(); renderRoll(); });
   $("btnEquip").onclick = () => busy(equipRoll);
-  $("charSelect").onchange = () => {
-    const cid = selectedChar();
-    if (state.roll.subclass && state.roll.subclass.charId !== cid) state.roll.subclass = null;
-    if (state.roll.armor && state.roll.armorClass !== selectedClass()) { state.roll.armor = null; state.roll.mods = null; }
-    renderExoticList("a");
-    renderRoll();
-  };
+  $("charSelect").onchange = () => busy(switchChar);
   $("btnCopy").onclick = async () => {
     const v = $("dimString").value;
     try { await navigator.clipboard.writeText(v); log("DIM search copied."); }
@@ -1454,6 +1528,7 @@ async function init(afterProfile) {
     populateChars();
     renderExoticList("w");
     renderExoticList("a");
+    await fillFromEquipped();
     renderRoll();
   });
 }

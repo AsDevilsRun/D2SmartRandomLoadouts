@@ -179,7 +179,7 @@ const PAGE = {
   busyIds: ["btnRollArmorSub", "btnRollArtifact"],
 };
 </script>
-<script src="core.js?v=9"></script>
+<script src="core.js?v=10"></script>
 <script>
 "use strict";
 
@@ -1869,7 +1869,7 @@ async function doRoll({ subclass, weapons, armor }) {
 }
 
 function wire() {
-  $("btnRollAll").onclick = () => busy(() => { pickRandomClass(); return doRoll({ subclass: true, weapons: true, armor: true }); });
+  $("btnRollAll").onclick = () => busy(async () => { await pickRandomClass(); return doRoll({ subclass: true, weapons: true, armor: true }); });
   $("btnRollSubclass").onclick = () => busy(() => doRoll({ subclass: true }));
   $("btnRollWeapons").onclick = () => busy(() => doRoll({ weapons: true }));
   $("btnRollArmor").onclick = () => busy(() => doRoll({ armor: "only" }));
@@ -1926,6 +1926,7 @@ PAGE.renderExtra = () => {
 function renderArtifact() {
   const t = $("artifactTable"); t.replaceChildren();
   const a = state.roll.artifact;
+  showFromEquipped("artifactTable", isFromEquipped("artifact") && a.charId === selectedChar());
   if (!a || a.charId !== selectedChar()) return;
   const row = (label, hash, text) => {
     const tr = document.createElement("tr");
@@ -1940,9 +1941,37 @@ function renderArtifact() {
   for (const p of a.perks) row(`Perk${p.col ? " (" + p.col + ")" : ""}`, p.hash, p.name);
 }
 
-/* Then the artifact, then mods, after weapons, armor and subclass. */
+/* The equipped subclass (shown before anything is rolled) gets the tags rollSubclass would give it: the exotic armor's,
+   then its aspects' and fragments'. */
+PAGE.equippedSubclass = sub => {
+  const exo = state.roll.armorClass === selectedClass() ? (state.roll.armor || []).find(isExo) : null;
+  const tags = buildContext(exo?.def.name).tags;
+  for (const h of [...sub.aspects, ...sub.fragments]) for (const t of WEIGHT_PLUGS[norm(plugName(h))]?.t || []) tags.add(t);
+  sub.tags = [...tags];
+};
+
+/* The equipped artifact and its plugged perks, in the shape rollArtifact returns. */
+PAGE.fillExtra = async cid => {
+  const a = state.roll.artifact;
+  if (a && a.charId === cid && !isFromEquipped("artifact")) return;
+  state.roll.artifact = state.fromEquipped.artifact = null;
+  if (!state.rules.artifact) return;
+  let art = null;
+  try { art = (await artifactsFor(cid)).find(x => x.item.equipped) || null; }
+  catch (e) { log("Couldn't read the equipped artifact: " + e.message); }
+  if (!art || state.roll.artifact) return;
+  const table = ART.perks[norm(art.name)] || {};
+  const perks = art.sockets.filter(s => art.cur[s.idx] && s.options.includes(art.cur[s.idx])).map(s => {
+    const h = art.cur[s.idx], p = table[norm(plugName(h))];
+    return { idx: s.idx, hash: h, name: p?.name || plugName(h), col: p?.col || "" };
+  });
+  state.roll.artifact = state.fromEquipped.artifact = { charId: cid, art, perks };
+};
+PAGE.rolledExtra = () => !!(state.roll.artifact && state.roll.artifact.charId === selectedChar() && !isFromEquipped("artifact"));
+
+/* Then the artifact, then mods, after weapons, armor and subclass. The artifact is left alone while it shows what's equipped. */
 PAGE.equipExtra = (cid, cls, toast) => {
-  const art = state.rules.artifact && state.roll.artifact?.charId === cid ? state.roll.artifact : null;
+  const art = state.rules.artifact && state.roll.artifact?.charId === cid && !isFromEquipped("artifact") ? state.roll.artifact : null;
   const mods = state.rules.mods && state.roll.mods && state.roll.armorClass === cls;
   if (!art && !mods) return null;
   if (art) toast.icons([{ key: "artifact", icon: art.art.icon, name: art.art.name }, ...art.perks.map(p => ({ key: "art:" + p.idx, icon: plugDef(p.hash)?.i, name: p.name }))]);

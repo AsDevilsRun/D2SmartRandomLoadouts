@@ -164,7 +164,7 @@ const PAGE = {
   defaultRules: { randomClass: false, unownedExotics: false, noDoublePrimary: true, noDoubleSpecial: true, guaranteedDoubleSpecial: false, guaranteedExoticWeapon: true, guaranteedExoticArmor: true, mono: false },
 };
 </script>
-<script src="core.js?v=9"></script>
+<script src="core.js?v=10"></script>
 <script>
 "use strict";
 
@@ -246,7 +246,7 @@ async function doRoll({ subclass, weapons, armor }) {
 }
 
 function wire() {
-  $("btnRollAll").onclick = () => busy(() => { pickRandomClass(); return doRoll({ subclass: true, weapons: true, armor: true }); });
+  $("btnRollAll").onclick = () => busy(async () => { await pickRandomClass(); return doRoll({ subclass: true, weapons: true, armor: true }); });
   $("btnRollSubclass").onclick = () => busy(() => doRoll({ subclass: true }));
   $("btnRollWeapons").onclick = () => busy(() => doRoll({ weapons: true }));
   $("btnRollArmor").onclick = () => busy(() => doRoll({ armor: true }));

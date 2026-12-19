@@ -136,7 +136,7 @@ async function t(name, fn) {
     assert.deepEqual(ids.map(id => h.ev(`$("${id}").disabled`)), [true, true, true, true]);
     await h.ev(`busy(() => doRoll({ weapons: true }))`);
     assert.match(h.log(), /Roll a full build first/);
-    assert.equal(h.ev(`!!state.roll.weapons`), false);
+    assert.equal(h.ev(`isFromEquipped("weapons")`), true, "the equipped weapons stay");
     // A full build for this character enables them; another character's build doesn't.
     h.ev(`state.roll.subclass = { charId: selectedChar(), info: { element: 3, s: { def: { name: "Dawnblade", icon: "" } } }, abilities: [], aspects: [], fragments: [], element: 3 };
           state.roll.weapons = rollWeapons(state.rules, 0); state.roll.armor = state.items.filter(i => i.def.itemType === ITEMTYPE_ARMOR).slice(0, 1);
