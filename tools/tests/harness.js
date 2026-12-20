@@ -58,7 +58,8 @@ async function load(page, opts = {}) {
   const ok = r => ({ ok: true, status: 200, json: async () => r, text: async () => JSON.stringify(r) });
   const api = r => ok({ ErrorCode: 1, Response: r });
   const fetchMock = async (url, init = {}) => {
-    url = String(url); calls.push({ url, body: init.body });
+    url = String(url); calls.push({ url, body: init.body, headers: init.headers });
+    if (opts.fetchHook) { const r = await opts.fetchHook(url, init); if (r) return r; }
     if (/^data\/[\w]+\.csv$/.test(url)) { const fs = require("fs"); const f = path.join(REPO, url); return fs.existsSync(f) ? { ok: true, status: 200, text: async () => fs.readFileSync(f, "utf8") } : { ok: false, status: 404, text: async () => "" }; }
     if (opts.expireOn && url.includes(opts.expireOn)) return { ok: false, status: 401, json: async () => ({}) };
     if (url.includes("/App/OAuth/Token/")) { const r = opts.tokenEndpoint ? opts.tokenEndpoint(new URLSearchParams(String(init.body))) : { status: 400, body: {} }; return { ok: r.status === 200, status: r.status, json: async () => r.body }; }
@@ -98,6 +99,7 @@ async function load(page, opts = {}) {
       w.localStorage.setItem("d2r_token", JSON.stringify(opts.token || { access: "t", expires: Date.now() + 3600e3 }));
       for (const [k, v] of Object.entries(opts.ls || {})) w.localStorage.setItem(k, v);
       w.navigator.clipboard = { writeText: async () => {} };
+      if (opts.WebSocket) w.WebSocket = opts.WebSocket;
     },
   });
   const w = dom.window;

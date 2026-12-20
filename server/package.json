@@ -1,0 +1,12 @@
+{
+  "name": "d2-fireteam-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node test/room.test.js",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

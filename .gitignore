@@ -1,2 +1,4 @@
 tools/sim/out/
 node_modules/
+.wrangler/
+.dev.vars

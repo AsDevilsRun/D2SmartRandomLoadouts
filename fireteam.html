@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>D2 Fireteam Roll</title>
+<style>
+  :root { --bg:#14161a; --card:#1d2026; --line:#2c3038; --text:#e6e6e6; --dim:#9aa0aa; --accent:#d9b44a; --bad:#e06c6c; --good:#6cc28a; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; justify-content:space-between; align-items:center; padding:12px 20px; border-bottom:1px solid var(--line); }
+  h1 { font-size:18px; margin:0; }
+  h2 { font-size:14px; margin:0 0 8px; color:var(--dim); text-transform:uppercase; letter-spacing:.05em; }
+  main { max-width:1200px; margin:0 auto; padding:16px 20px 40px; }
+  .controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:14px; }
+  button, select { background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:7px 12px; font:inherit; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--accent); }
+  button:disabled { opacity:.45; cursor:default; }
+  button.primary { background:var(--accent); color:#111; border-color:var(--accent); font-weight:600; }
+  button.small { padding:3px 9px; font-size:12px; }
+  .grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:14px; }
+  @media (max-width:1000px){ .grid { grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 14px; margin-bottom:14px; }
+  table { width:100%; border-collapse:collapse; }
+  td { padding:5px 6px; border-top:1px solid var(--line); vertical-align:middle; }
+  tr:first-child td { border-top:none; }
+  td img { width:36px; height:36px; display:block; border-radius:3px; }
+  td.label { color:var(--dim); white-space:nowrap; width:1%; }
+  .exotic { color:var(--accent); font-weight:600; }
+  .muted { color:var(--dim); }
+  textarea { width:100%; min-height:60px; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:8px; font:12px ui-monospace, monospace; resize:vertical; }
+  #log { white-space:pre-wrap; font:12px ui-monospace, monospace; color:var(--dim); max-height:240px; overflow:auto; }
+  .rules { display:flex; flex-wrap:wrap; gap:6px 18px; }
+  .rules label { white-space:nowrap; cursor:pointer; }
+  .checklist { columns:220px; column-gap:16px; margin-top:8px; }
+  .checklist label { display:block; break-inside:avoid; padding:1px 0; cursor:pointer; }
+  .checklist label.unowned { color:var(--dim); }
+  .checklist label.owned { color:var(--text); }
+  summary { cursor:pointer; }
+  .note { margin-top:8px; padding:8px 10px; border:1px solid var(--accent); border-radius:6px; color:var(--accent); }
+  img.strandfix { filter: hue-rotate(265deg) brightness(1.3); }
+  td.icons img { width:28px; height:28px; display:inline-block; vertical-align:middle; margin-right:6px; }
+  .navlink { font-size:13px; font-weight:400; color:var(--dim); margin-left:12px; text-decoration:none; }
+  .navlink:hover { color:var(--accent); }
+  .missing { color:var(--bad); font-size:12px; }
+  h2.boxhead { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  h2.boxhead button { text-transform:none; letter-spacing:0; }
+  td.act { width:1%; white-space:nowrap; text-align:right; }
+  .intro { color:var(--dim); margin:0 0 16px; max-width:760px; }
+  .toast-wrap { position:fixed; right:16px; bottom:16px; display:flex; flex-direction:column; gap:8px; z-index:50; max-width:min(380px, calc(100vw - 32px)); }
+  .toast { background:var(--card); border:1px solid var(--line); border-left:4px solid var(--accent); border-radius:8px; padding:10px 12px; box-shadow:0 6px 24px rgba(0,0,0,.45); transition:opacity .4s; }
+  .toast.ok { border-left-color:var(--good); }
+  .toast.bad { border-left-color:var(--bad); }
+  .toast-head { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .toast-x { background:none; border:none; color:var(--dim); font-size:18px; padding:0 4px; cursor:pointer; }
+  .toast-phase { margin:2px 0 6px; font-size:13px; }
+  .toast-icons { display:flex; flex-wrap:wrap; gap:4px; margin:4px 0; }
+  .toast-icons img { width:32px; height:32px; border-radius:3px; transition:opacity .2s, transform .2s; }
+  .toast-icons img.pending { opacity:.3; transform:scale(.8); }
+  .toast-icons img.fail { outline:2px solid var(--bad); }
+  .toast-msg { font-size:12px; margin-top:4px; }
+  .toast-msg.err { color:var(--bad); }
+  .toast-msg.warn { color:var(--accent); }
+  .rules-wrap { display:flex; gap:16px; align-items:flex-start; justify-content:space-between; }
+  .champs { border:1px solid var(--line); border-radius:6px; padding:4px 12px 8px; margin:0; display:flex; flex-direction:column; gap:4px; flex:none; }
+  .champs legend { color:var(--dim); font-size:12px; padding:0 4px; }
+  .champs label { white-space:nowrap; cursor:pointer; }
+  .icon-wrap { position:relative; width:36px; height:36px; }
+  .icon-wrap img.champ { position:absolute; bottom:-3px; width:16px; height:16px; border-radius:2px; background:#000; box-shadow:0 0 0 1px #000; }
+  code { background:var(--bg); padding:1px 5px; border-radius:4px; }
+  .beta { font-size:11px; font-weight:600; color:var(--bg); background:var(--accent); border-radius:4px; padding:1px 6px; vertical-align:middle; }
+  .team-row { display:flex; flex-wrap:wrap; gap:14px; }
+  .team-row > .card { flex:1 1 380px; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:8px; }
+  .dot.on { background:var(--good); } .dot.off { background:var(--dim); }
+  .member { display:flex; justify-content:space-between; gap:8px; padding:4px 0; border-top:1px solid var(--line); }
+  .member.you > span:first-child { color:var(--accent); }
+  .member .muted, .small { font-size:12px; }
+  #teamChance { width:64px; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:5px 8px; font:inherit; }
+  .banner { display:flex; flex-wrap:wrap; gap:8px 16px; margin-bottom:14px; padding:10px 14px; border:1px solid var(--line); border-radius:8px; color:var(--dim); }
+  .banner.hit { border-color:var(--accent); color:var(--accent); }
+  .team-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap:14px; margin-bottom:14px; }
+  .team-grid .card { margin:0; display:flex; flex-direction:column; gap:6px; }
+  .team-card.you { border-color:var(--accent); }
+  .team-head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+  .team-head h3 { font-size:15px; margin:0; }
+  .team-weapon { display:flex; gap:8px; padding:5px 0; border-top:1px solid var(--line); }
+  .team-weapon .slot { width:56px; flex:none; padding-top:1px; }
+  .team-weapon > div { flex:1; min-width:0; }
+  .badge { align-self:center; font-size:11px; color:var(--bg); border-radius:4px; padding:1px 6px; white-space:nowrap; }
+  .b-fit { background:var(--good); } .b-exotic, .b-pull { background:var(--accent); }
+  h2.section { margin-top:22px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>D2 Fireteam Roll <span class="beta">BETA</span> <a href="build.html" class="navlink">Smart Build →</a> <a href="index.html" class="navlink">Random Loadout →</a></h1>
+  <div id="account" class="muted"></div>
+</header>
+<main>
+  <p class="intro">Rolls a Smart Build for everyone in your fireteam who has this page open. Each player equips their own build from their own page. Your rules and exotic lists are shared with Smart Build.</p>
+
+  <section id="setup" class="card" hidden>
+    <h2>Setup required</h2>
+    <p>Edit <code>CONFIG</code> near the top of the script in this file: paste your Bungie API key and OAuth client ID, then redeploy.</p>
+  </section>
+
+  <section id="signin" hidden>
+    <button id="btnSignIn" class="primary">Sign in with Bungie</button>
+  </section>
+
+  <section id="app" hidden>
+    <div class="controls">
+      <label>Character <select id="charSelect"></select></label>
+      <button id="btnRollTeam" class="primary" disabled>Roll team</button>
+      <button id="btnRollAll">Reroll my build</button>
+      <button id="btnRollArmorSub">Reroll armor + subclass</button>
+      <button id="btnRefresh">Refresh inventory</button>
+      <button id="btnSignOut">Sign out</button>
+    </div>
+
+    <div class="team-row">
+      <section class="card">
+        <h2>Fireteam room</h2>
+        <div style="margin-bottom:8px"><span id="teamDot" class="dot off"></span><span id="teamStatus">Not connected</span></div>
+        <div id="teamMembers"></div>
+      </section>
+      <section class="card">
+        <h2>Team rules</h2>
+        <label>Team exotic chance <input id="teamChance" type="number" min="0" max="100" step="1" value="5"> %</label>
+        <p class="muted small">Shared with the room; anyone on the page can change it. On a hit, one team exotic someone owns goes to one of its owners and everyone's build is fitted around it. Otherwise everyone rolls normally.</p>
+        <div class="small">Pool: <span class="exotic">Rat King · Outbreak Perfected · Gjallarhorn · D.A.R.C.I. · Hierarchy of Needs · Ergo Sum</span> <span class="muted">(Wolfpack Rounds)</span> · <span class="exotic">Divinity</span></div>
+      </section>
+    </div>
+
+    <div id="teamBanner" class="banner" hidden><strong id="teamBannerTitle"></strong><span id="teamBannerText"></span></div>
+    <div id="teamCards" class="team-grid"></div>
+
+    <h2 class="section">Your build</h2>
+
+    <details class="card">
+      <summary>Your rules (shared with Smart Build)</summary>
+      <div class="rules-wrap">
+        <div class="rules">
+          <label><input type="checkbox" data-rule="noDoublePrimary"> No double primary</label>
+          <label><input type="checkbox" data-rule="noDoubleSpecial" data-excl="guaranteedDoubleSpecial"> No double special</label>
+          <label><input type="checkbox" data-rule="guaranteedDoubleSpecial" data-excl="noDoubleSpecial"> Guaranteed double special</label>
+          <label><input type="checkbox" data-rule="guaranteedExoticWeapon"> Guaranteed exotic weapon</label>
+          <label><input type="checkbox" data-rule="mono"> Monochromatic <span class="muted">(weapons match the subclass element; Prismatic matches the super)</span></label>
+          <label><input type="checkbox" data-rule="unownedExotics"> Include unowned exotic weapons (pull from Collections)</label>
+          <label><input type="checkbox" data-rule="artifact"> Roll and apply the artifact <span class="muted">(picked last, to fit the build)</span></label>
+          <label><input type="checkbox" data-rule="mods"> Apply mods <span class="muted">(slow: each mod is a separate change sent through Bungie to the game, so a full set can add a minute or more to Equip)</span></label>
+        </div>
+        <fieldset class="champs">
+          <legend>Champions</legend>
+          <label><input type="checkbox" data-rule="champBarrier"> Barrier</label>
+          <label><input type="checkbox" data-rule="champOverload"> Overload</label>
+          <label><input type="checkbox" data-rule="champUnstoppable"> Unstoppable</label>
+        </fieldset>
+      </div>
+      <div id="sheetStatus" class="muted" style="margin-top:8px">Synergy sheet: loading…</div>
+    </details>
+
+    <div class="grid">
+      <div class="card"><h2 class="boxhead">Subclass <button id="btnRollSubclass" class="small">Reroll subclass</button></h2><table id="subclassTable"></table></div>
+      <div class="card"><h2 class="boxhead">Weapons <button id="btnRollWeapons" class="small">Reroll weapons</button></h2><table id="weaponTable"></table><div id="weaponNote" class="note" hidden></div></div>
+      <div class="card"><h2 class="boxhead">Armor <button id="btnRollArmor" class="small">Reroll armor</button></h2><table id="armorTable"></table></div>
+    </div>
+
+    <div class="card"><h2>Mods</h2><table id="modTable"></table></div>
+
+    <div class="card"><h2 class="boxhead">Artifact <button id="btnRollArtifact" class="small">Reroll artifact</button></h2><table id="artifactTable"></table></div>
+
+    <div class="card">
+      <h2>DIM search</h2>
+      <textarea id="dimString" readonly></textarea>
+      <div class="controls" style="margin:8px 0 0">
+        <button id="btnCopy">Copy</button>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button id="btnEquip" class="primary" disabled>Equip on character</button>
+      <span class="muted">Equip in orbit or a social space; the game rejects most equips and subclass changes inside activities.</span>
+    </div>
+
+    <details class="card">
+      <summary>Exotic weapons (<span id="exwCount"></span>)</summary>
+      <div class="controls" style="margin:8px 0 0">
+        <button class="small" data-list="w" data-set="all">All</button>
+        <button class="small" data-list="w" data-set="none">None</button>
+        <button class="small" data-list="w" data-set="owned">Owned only</button>
+      </div>
+      <div id="exwList" class="checklist"></div>
+    </details>
+
+    <details class="card">
+      <summary>Exotic armor — <span id="exaClass"></span> (<span id="exaCount"></span>)</summary>
+      <div class="controls" style="margin:8px 0 0">
+        <button class="small" data-list="a" data-set="all">All</button>
+        <button class="small" data-list="a" data-set="none">None</button>
+        <button class="small" data-list="a" data-set="owned">Owned only</button>
+      </div>
+      <div id="exaList" class="checklist"></div>
+    </details>
+  </section>
+
+  <div class="card"><h2>Log</h2><div id="log"></div></div>
+</main>
+
+<script>
+"use strict";
+
+const PAGE = {
+  rulesKey: "d2b_rules",
+  defaultRules: { randomClass: false, unownedExotics: false, noDoublePrimary: true, noDoubleSpecial: true, guaranteedDoubleSpecial: false, guaranteedExoticWeapon: true, guaranteedExoticArmor: true, mods: true, artifact: true, mono: false },
+  forcedRules: { guaranteedExoticArmor: true },
+  extraState: { sheet: null, focusMap: {} },
+  returnTo: "fireteam.html",
+  busyIds: ["btnRollArmorSub", "btnRollArtifact", "btnRollTeam"],
+};
+</script>
+<script src="core.js?v=10"></script>
+<script src="smart.js?v=3"></script>
+<script>
+"use strict";
+
+/* ================== FIRETEAM SERVER ==================
+   The Cloudflare Worker in server/ (see server/README.md). Empty: the team panel says the server isn't set up and the page
+   works like Smart Build for your own build only. */
+const FIRETEAM_SERVER = localStorage.getItem("d2f_server") || "https://d2-fireteam.wns09a.workers.dev"; // localStorage d2f_server overrides it (testing against wrangler dev)
+/* ===================================================== */
+
+/* Team exotics (data/fireteam_exotics.csv). When the team exotic chance hits, one of these that someone on the page can hold
+   goes to a random player who owns it, and everyone else's build is fitted around it:
+   Same: everyone gets it (a Collections pull if not owned). Weapon: everyone else gets a legendary weapon of that type.
+   Same or weapon: other owners get it too, up to Max copies in the team (random owners), and the rest get the weapon.
+   Prefer weapon: everyone else's roll weights the listed weapon types by Boost (more likely, not guaranteed).
+   Needs perk: only a copy with that perk plugged counts (it can't be pulled from Collections). */
+const TEAM = { pool: [], ws: null, room: null, you: null, party: [], members: [], chance: 5, plan: null, results: {}, status: "", myStatus: "", sent: "" };
+const REJOIN_MS = 60000;
+
+async function loadTeamPool() {
+  const r = await fetch("data/fireteam_exotics.csv");
+  if (!r.ok) throw new Error("couldn't load data/fireteam_exotics.csv (" + r.status + ")");
+  const [head, ...rows] = parseCSV(await r.text()).filter(x => x.some(c => c.trim()));
+  const col = n => head.findIndex(h => norm(h) === norm(n));
+  const c = { name: col("Exotic"), others: col("Others get"), type: col("Weapon type"), names: col("Weapon names"), max: col("Max copies"), perk: col("Needs perk"), boost: col("Boost") };
+  TEAM.pool = rows.map(x => ({
+    name: x[c.name].trim(),
+    others: norm(x[c.others] || "same"),
+    type: (x[c.type] || "").split(",")[0].trim(),
+    types: (x[c.type] || "").split(",").map(s => s.trim()).filter(Boolean),
+    boost: Number(x[c.boost]) || 4,
+    names: (x[c.names] || "").split(",").map(s => s.trim()).filter(Boolean),
+    max: Number(x[c.max]) || 0,
+    perk: (x[c.perk] || "").trim(),
+  })).filter(e => e.name);
+}
+
+/* What the team weapon is called in labels: a named list (Hierarchy's crossbows) or the weapon type. */
+const teamWeaponWord = e => e.names.length && norm(e.type) === "combat bow" ? "crossbow" : e.types.map(t => t.toLowerCase()).join(" or ");
+
+const holdsTeamExotic = (i, e) => norm(i.def.name) === norm(e.name) && (!e.perk || weaponHasPerk(i, [norm(e.perk)]));
+
+/* This player's part of the room's summaries: the team exotics they own (with the perk, where one is needed). */
+async function teamSummary() {
+  if (TEAM.pool.some(e => e.perk)) { try { await ensureSocketData(); } catch (e) { log("Couldn't read weapon perks: " + e.message); } }
+  const weps = state.items.filter(i => i.def.itemType === ITEMTYPE_WEAPON && !i.virtual);
+  return { owned: TEAM.pool.filter(e => weps.some(i => holdsTeamExotic(i, e))).map(e => e.name) };
+}
+
+/* ---------- the team roll ---------- */
+function makePlan() {
+  const members = TEAM.members;
+  const plan = { hit: Math.random() * 100 < TEAM.chance, chance: TEAM.chance, exotic: null, holder: null, parts: {} };
+  if (!plan.hit) return plan;
+  const canHold = (m, e) => (m.summary?.owned || []).includes(e.name);
+  const cands = TEAM.pool.filter(e => members.some(m => canHold(m, e)));
+  if (!cands.length) { plan.note = "Nobody on the page owns a team exotic, so everyone rolled normally."; return plan; }
+  const e = pick(cands), holder = pick(members.filter(m => canHold(m, e)));
+  plan.exotic = e.name; plan.holder = holder.id;
+  plan.parts[holder.id] = { kind: "exotic", name: e.name };
+  let copies = 1;
+  for (const m of shuffle(members.filter(m => m !== holder))) {
+    if (e.others === "same") plan.parts[m.id] = { kind: "exotic", name: e.name };
+    else if (e.others === "same or weapon" && canHold(m, e) && (!e.max || copies < e.max)) { copies++; plan.parts[m.id] = { kind: "exotic", name: e.name }; }
+    else if (e.others === "prefer weapon") plan.parts[m.id] = { kind: "prefer", types: e.types, boost: e.boost, word: teamWeaponWord(e) };
+    else plan.parts[m.id] = { kind: "weapon", type: e.type, names: e.names, word: teamWeaponWord(e) };
+  }
+  return plan;
+}
+
+/* state.team for this player's part (see smart.js): a need that comes before every other weapon need. */
+function teamFor(part, exoticName) {
+  if (!part) return null;
+  const e = TEAM.pool.find(x => x.name === (part.kind === "exotic" ? part.name : exoticName));
+  if (part.kind === "exotic") {
+    // A team exotic this player doesn't own comes from Collections, unless only a copy with a perk counts.
+    return { label: `${part.name} (team exotic)`, need: { team: true, label: `${part.name} (team exotic)`, test: i => e ? holdsTeamExotic(i, e) || (!e.perk && i.virtual && norm(i.def.name) === norm(e.name)) : false }, rules: e && !e.perk ? { unownedExotics: true } : null };
+  }
+  if (part.kind === "prefer") {
+    // Prefer weapon (Divinity): no need, just more weight for those types (smart.js weaponWeight).
+    const types = part.types.map(weaponTypeKey);
+    return { label: `more ${part.word} (team: ${exoticName})`, need: null, prefer: i => types.includes(weaponTypeKey(i.def.typeName || "")) ? part.boost : 1 };
+  }
+  const t = weaponTypeKey(part.type), names = (part.names || []).map(norm);
+  return { label: `a legendary ${part.word || part.type} (team: ${exoticName})`, need: { team: true, label: `a legendary ${part.word || part.type} (team: ${exoticName})`, test: i => !isExo(i) && weaponTypeKey(i.def.typeName || "") === t && (!names.length || names.includes(norm(i.def.name))) } };
+}
+
+async function whenIdle() { while (isBusy) await new Promise(r => setTimeout(r, 50)); }
+
+async function rollForPlan(msg) {
+  await whenIdle();
+  await busy(async () => {
+    const part = msg.plan.parts?.[TEAM.you] || null;
+    state.team = teamFor(part, msg.plan.exotic);
+    if (part) log(`Team roll: ${state.team.label}.`);
+    try { await doRoll({ subclass: true, weapons: true, armor: true }); }
+    catch (e) {
+      if (!state.team) throw e;
+      log(`Couldn't fit the team (${e.message}); rolling without it.`);
+      state.team = null;
+      await doRoll({ subclass: true, weapons: true, armor: true });
+    }
+    TEAM.myStatus = "Rolled, not equipped";
+  });
+  sendResult();
+}
+
+function myBuild() {
+  const r = state.roll, cid = selectedChar();
+  const sub = r.subclass && r.subclass.charId === cid ? r.subclass : null;
+  const sup = sub?.abilities.find(a => a.kind === "supers");
+  const exo = r.armorClass === selectedClass() ? (r.armor || []).find(isExo) : null;
+  return {
+    status: TEAM.myStatus || "Rolled",
+    cls: CLASS_NAME[selectedClass()] || "",
+    sub: sub?.info?.s?.def?.name || "",
+    super: sup ? plugName(sup.hash) : "",
+    armor: exo?.def.name || "",
+    weapons: (r.weapons || []).map(i => ({ slot: SLOT_NAME[i.def.bucket], name: i.def.name, type: i.def.typeName || "", exotic: isExo(i), fit: !!(state.team?.need?.test(i) || state.team?.prefer?.(i) > 1), pull: !!i.virtual })),
+  };
+}
+
+/* ---------- the room connection ---------- */
+const teamOpen = () => TEAM.ws && TEAM.ws.readyState === 1;
+function teamSend(m) { if (teamOpen()) TEAM.ws.send(JSON.stringify(m)); }
+
+function sendResult() {
+  if (!TEAM.plan || !teamOpen()) return;
+  const b = JSON.stringify(myBuild());
+  if (b === TEAM.sent) return;
+  TEAM.sent = b;
+  teamSend({ t: "result", roll: TEAM.plan.roll, build: JSON.parse(b) });
+}
+
+async function sendSummary() { teamSend({ t: "summary", summary: await teamSummary() }); }
+
+async function teamJoin() {
+  if (!FIRETEAM_SERVER) { setTeamStatus("The fireteam server isn't set up yet."); return; }
+  if (!state.token) return;
+  const tok = await activeToken();
+  const r = await fetch(FIRETEAM_SERVER + "/join", { method: "POST", headers: { Authorization: "Bearer " + tok.access } });
+  let j = {};
+  try { j = await r.json(); } catch { /* not JSON */ }
+  if (!r.ok) throw new Error(j.error || "join failed (" + r.status + ")");
+  TEAM.you = j.id; TEAM.party = j.party || [];
+  if (TEAM.ws && TEAM.room === j.room && TEAM.ws.readyState <= 1) { renderTeam(); return; }
+  TEAM.room = j.room;
+  connect(j.ticket);
+}
+
+function connect(ticket) {
+  if (TEAM.ws) { TEAM.ws.onclose = null; try { TEAM.ws.close(); } catch { /* gone */ } }
+  setTeamStatus("Connecting…");
+  const ws = new WebSocket(FIRETEAM_SERVER.replace(/^http/, "ws") + "/room?ticket=" + encodeURIComponent(ticket));
+  TEAM.ws = ws;
+  ws.onopen = () => { setTeamStatus(""); sendSummary(); };
+  ws.onmessage = ev => { try { onTeamMessage(JSON.parse(ev.data)); } catch (e) { log("Fireteam: " + e.message); } };
+  ws.onclose = ev => {
+    if (TEAM.ws !== ws) return;
+    TEAM.ws = null; TEAM.members = [];
+    setTeamStatus(ev.code === 4000 ? "This page is open in another tab; the room moved there." : "Disconnected; reconnecting…");
+    if (ev.code !== 4000) setTimeout(() => teamJoin().catch(e => setTeamStatus("Fireteam: " + e.message)), 5000);
+  };
+}
+
+function onTeamMessage(m) {
+  if (m.t === "state") {
+    TEAM.you = m.you || TEAM.you; TEAM.members = m.members || []; TEAM.chance = m.chance ?? TEAM.chance;
+    if (m.plan && m.plan.roll !== TEAM.plan?.roll) { TEAM.plan = m.plan; TEAM.sent = ""; }
+    TEAM.results = m.results || {};
+  } else if (m.t === "chance") {
+    TEAM.chance = m.value;
+  } else if (m.t === "plan") {
+    TEAM.plan = { roll: m.roll, by: m.by, plan: m.plan };
+    TEAM.results = {}; TEAM.sent = "";
+    renderTeam();
+    rollForPlan(TEAM.plan);
+    return;
+  } else if (m.t === "result") {
+    if (m.roll === TEAM.plan?.roll) TEAM.results[m.id] = m.build;
+  } else if (m.t === "error") {
+    log("Fireteam server: " + m.message);
+  }
+  renderTeam();
+}
+
+/* ---------- rendering ---------- */
+function setTeamStatus(s) { TEAM.status = s; renderTeam(); }
+const memberName = id => TEAM.members.find(m => m.id === id)?.name || TEAM.party.find(p => p.id === id)?.name || "A teammate";
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+function renderTeam() {
+  $("teamStatus").textContent = TEAM.status || (teamOpen() ? `Connected · ${TEAM.members.length} on this page` : "Not connected");
+  $("teamDot").className = "dot " + (teamOpen() ? "on" : "off");
+  const list = $("teamMembers"); list.replaceChildren();
+  const onPage = new Set(TEAM.members.map(m => m.id));
+  const rows = [...TEAM.members.map(m => [m.name + (m.id === TEAM.you ? " (you)" : ""), "On the page", m.id === TEAM.you]),
+    ...TEAM.party.filter(p => !onPage.has(p.id)).map(p => [p.name, "Not on the page · ignored", false])];
+  for (const [name, st, you] of rows) {
+    const d = el("div", "member" + (you ? " you" : ""));
+    d.append(el("span", "", name), el("span", "muted", st));
+    list.append(d);
+  }
+  const ch = $("teamChance");
+  if (document.activeElement !== ch) ch.value = TEAM.chance;
+  $("btnRollTeam").disabled = isBusy || !teamOpen();
+
+  const banner = $("teamBanner"), p = TEAM.plan?.plan;
+  banner.hidden = !p;
+  if (p) {
+    banner.classList.toggle("hit", !!p.exotic);
+    $("teamBannerTitle").textContent = p.exotic ? `Team exotic: ${p.exotic}` : "Normal roll";
+    const e = TEAM.pool.find(x => x.name === p.exotic);
+    $("teamBannerText").textContent = p.exotic
+      ? `The ${p.chance}% chance hit. ${p.exotic} went to ${memberName(p.holder)}; ` + (e?.others === "same" ? "everyone runs it." : e?.others === "prefer weapon" ? `everyone else is more likely to roll a ${teamWeaponWord(e)}.` : `everyone else gets ${e?.others === "same or weapon" ? `another ${p.exotic} or ` : ""}a legendary ${e ? teamWeaponWord(e) : "weapon"}.`)
+      : (p.note || `The ${p.chance}% chance missed. Everyone rolled their own build.`);
+  }
+
+  const cards = $("teamCards"); cards.replaceChildren();
+  for (const m of TEAM.members) {
+    const b = TEAM.results[m.id] || (m.id === TEAM.you && TEAM.plan ? myBuild() : null);
+    const card = el("section", "card team-card" + (m.id === TEAM.you ? " you" : ""));
+    const head = el("div", "team-head");
+    head.append(el("h3", "", m.name + (m.id === TEAM.you ? " (you)" : "")), el("span", "muted", b ? b.status : TEAM.plan ? "Rolling…" : "Waiting for a team roll"));
+    card.append(head);
+    if (b) {
+      card.append(el("div", "muted", [b.cls, b.sub].filter(Boolean).join(" · ")));
+      if (b.super) card.append(el("div", "", "Super: " + b.super));
+      if (b.armor) { const a = el("div", "", "Armor: "); a.append(el("span", "exotic", b.armor)); card.append(a); }
+      for (const w of b.weapons || []) {
+        const row = el("div", "team-weapon");
+        const info = el("div");
+        info.append(el("div", w.exotic ? "exotic" : "", w.name), el("div", "muted small", w.type));
+        row.append(el("span", "muted small slot", w.slot), info);
+        const badge = w.exotic && p?.exotic && w.name === p.exotic && m.id === p.holder ? ["Team exotic", "b-exotic"] : w.pull ? ["Collections", "b-pull"] : w.fit ? ["Team fit", "b-fit"] : null;
+        if (badge) row.append(el("span", "badge " + badge[1], badge[0]));
+        card.append(row);
+      }
+    }
+    cards.append(card);
+  }
+}
+
+/* ---------- wiring ---------- */
+function wire() {
+  $("btnRollAll").onclick = () => busy(async () => { await doRoll({ subclass: true, weapons: true, armor: true }); TEAM.myStatus = "Rolled, not equipped"; }).then(sendResult);
+  $("btnRollSubclass").onclick = () => busy(() => doRoll({ subclass: true })).then(sendResult);
+  $("btnRollWeapons").onclick = () => busy(() => doRoll({ weapons: true })).then(sendResult);
+  $("btnRollArmor").onclick = () => busy(() => doRoll({ armor: "only" })).then(sendResult);
+  $("btnRollArmorSub").onclick = () => busy(() => doRoll({ armor: true })).then(sendResult);
+  $("btnRollArtifact").onclick = () => busy(async () => { requireBuild(); await rerollArtifact(); renderRoll(); });
+  $("btnRollTeam").onclick = () => { if (teamOpen()) teamSend({ t: "plan", plan: makePlan() }); };
+  $("teamChance").onchange = () => {
+    const v = Math.max(0, Math.min(100, Number($("teamChance").value) || 0));
+    $("teamChance").value = v;
+    teamSend({ t: "chance", value: v });
+  };
+  wireCommon();
+  const equip = $("btnEquip").onclick;
+  $("btnEquip").onclick = () => equip().then(() => { TEAM.myStatus = "Equipped"; sendResult(); renderTeam(); });
+  const refresh = $("btnRefresh").onclick;
+  $("btnRefresh").onclick = () => refresh().then(sendSummary);
+}
+
+const renderBuildExtra = PAGE.renderExtra;
+PAGE.renderExtra = () => { renderBuildExtra(); renderTeam(); };
+const updateBuildButtons = PAGE.updateButtons;
+PAGE.updateButtons = busyNow => { updateBuildButtons(busyNow); if ($("btnRollTeam")) $("btnRollTeam").disabled = busyNow || !teamOpen(); };
+
+wire();
+init(async () => {
+  await smartInit();
+  try { await loadTeamPool(); } catch (e) { log("Fireteam: " + e.message); }
+}).then(() => {
+  renderTeam();
+  if (!state.token) return;
+  teamJoin().catch(e => setTeamStatus("Fireteam: " + e.message));
+  setInterval(() => teamJoin().catch(e => setTeamStatus("Fireteam: " + e.message)), REJOIN_MS);
+});
+</script>
+</body>
+</html>
