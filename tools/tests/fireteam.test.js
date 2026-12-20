@@ -133,6 +133,21 @@ const setup = `(() => {
   assert.match(doc.getElementById("teamBannerText").textContent, /went to Kestrel; everyone else gets a legendary rocket launcher/);
   console.log("PASS a Gjallarhorn plan gives this player a legendary rocket launcher, exotic elsewhere");
 
+  // Or weapon rows (Celestial Nighthawk: Still Hunt on any subclass) can't take the loose path when the team's weapon needs the
+  // same slot: the team need would drop Still Hunt, leaving Nighthawk with neither Golden Gun nor Still Hunt.
+  const orFit = JSON.parse(h.ev(`(() => {
+    state.defs[9107] = { name: "Still Hunt", icon: "", itemType: 3, tier: 6, bucket: BUCKET.POWER, ammo: 3, classType: 3, typeName: "Sniper Rifle", dmg: 3, coll: 1, breaker: 0, set: 0 };
+    state.items.push({ id: "sh", hash: 9107, def: state.defs[9107], owner: "vault", equipped: false, power: 10, dmg: 3, energyCap: 0 });
+    const nh = () => ({ orWeapon: true, weaponTypes: [], weapons: ["Still Hunt"] });
+    const bow = { orWeapon: true, weaponTypes: ["Combat Bow"], weapons: [] };
+    const out = { team: orWeaponReady(nh()), teamBow: orWeaponReady(bow), sameNeed: state.team.need === teamNeed() };
+    const team = state.team; state.team = null; out.solo = orWeaponReady(nh()); state.team = team;
+    state.items.splice(state.items.findIndex(i => i.id === "sh"), 1);
+    return JSON.stringify(out);
+  })()`));
+  assert.deepEqual(orFit, { team: false, teamBow: true, sameNeed: true, solo: true });
+  console.log("PASS an Or weapon in the team weapon's slot can't excuse the subclass rules");
+
   // Rat King, not owned: pulled from Collections, overriding the other exotics.
   for (let k = 0; k < 5; k++) {
     b = await roll({ hit: true, chance: 5, exotic: "Rat King", holder: "2", parts: { "1": { kind: "exotic", name: "Rat King" }, "2": { kind: "exotic", name: "Rat King" } } }, 2 + k);
@@ -192,6 +207,21 @@ const setup = `(() => {
   await sleep(60); await waitIdle(h.w);
   assert.equal((await until(() => ws.last("result"), "the equip result")).build.status, "Equipped");
   console.log("PASS equipping tells the room");
+
+  // "Show equipped" clears the rolled weapons: the section shows the equipped ones, and the room gets the new build (sent only when
+  // the card changes, so roll until a weapon name differs from the equipped ones).
+  await roll({ hit: false, chance: 5, exotic: null, holder: null, parts: {} }, 500);
+  const showEq = doc.getElementById("btnEquippedWeapons");
+  for (let k = 0; k < 20 && h.ev(`(() => { const eq = new Set(state.items.filter(i => i.owner === selectedChar() && i.equipped).map(i => i.def.name)); return state.roll.weapons.every(i => eq.has(i.def.name)); })()`); k++) await roll({ hit: false, chance: 5, exotic: null, holder: null, parts: {} }, 501 + k);
+  assert.equal(showEq.disabled, false);
+  ws.sent.length = 0;
+  showEq.click();
+  await sleep(60); await waitIdle(h.w);
+  assert.equal(h.ev(`isFromEquipped("weapons") && state.roll.weapons.every(i => i.equipped && i.owner === selectedChar())`), true);
+  const eqNames = JSON.parse(h.ev(`JSON.stringify(state.roll.weapons.map(i => i.def.name))`));
+  assert.deepEqual((await until(() => ws.last("result"), "the result after Show equipped")).build.weapons.map(w => w.name), eqNames);
+  assert.equal(showEq.disabled, true, "nothing rolled to clear");
+  console.log("PASS Show equipped clears the rolled weapons and tells the room");
 
   // build.html never sets a team need.
   const bh = await load("build.html");

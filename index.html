@@ -44,6 +44,7 @@
   .navlink:hover { color:var(--accent); }
   h2.boxhead { display:flex; justify-content:space-between; align-items:center; gap:8px; }
   h2.boxhead button { text-transform:none; letter-spacing:0; }
+  h2.boxhead .headbtns { display:flex; gap:6px; }
   td.act { width:1%; white-space:nowrap; text-align:right; }
   .toast-wrap { position:fixed; right:16px; bottom:16px; display:flex; flex-direction:column; gap:8px; z-index:50; max-width:min(380px, calc(100vw - 32px)); }
   .toast { background:var(--card); border:1px solid var(--line); border-left:4px solid var(--accent); border-radius:8px; padding:10px 12px; box-shadow:0 6px 24px rgba(0,0,0,.45); transition:opacity .4s; }
@@ -115,7 +116,7 @@
 
     <div class="grid">
       <div class="card"><h2 class="boxhead">Subclass <button id="btnRollSubclass" class="small">Roll subclass</button></h2><table id="subclassTable"></table></div>
-      <div class="card"><h2 class="boxhead">Weapons <button id="btnRollWeapons" class="small">Roll weapons</button></h2><table id="weaponTable"></table><div id="weaponNote" class="note" hidden></div></div>
+      <div class="card"><h2 class="boxhead">Weapons <span class="headbtns"><button id="btnPullWeapons" class="small" title="Move these weapons to the character without equipping them">Pull weapons</button> <button id="btnRollWeapons" class="small">Roll weapons</button></span></h2><table id="weaponTable"></table><div id="weaponNote" class="note" hidden></div></div>
       <div class="card"><h2 class="boxhead">Armor <button id="btnRollArmor" class="small">Roll armor</button></h2><table id="armorTable"></table></div>
     </div>
 
@@ -164,7 +165,7 @@ const PAGE = {
   defaultRules: { randomClass: false, unownedExotics: false, noDoublePrimary: true, noDoubleSpecial: true, guaranteedDoubleSpecial: false, guaranteedExoticWeapon: true, guaranteedExoticArmor: true, mono: false },
 };
 </script>
-<script src="core.js?v=10"></script>
+<script src="core.js?v=11"></script>
 <script>
 "use strict";
 

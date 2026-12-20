@@ -95,6 +95,20 @@ async function t(name, fn) {
       assert.match(toast.textContent, /equip refused \(Bungie code 1623\)/);
     });
 
+    await t(`${page}: Pull weapons moves the rolled weapons to the character without equipping them`, async () => {
+      const h = await load(page);
+      const btn = h.w.document.getElementById("btnPullWeapons");
+      h.ev(`state.roll.weapons = WEAPON_BUCKETS.map(b => state.items.find(i => i.owner === VAULT && i.def.bucket === b && !isExo(i))); renderRoll()`);
+      assert.equal(btn.disabled, false);
+      btn.click();
+      await waitIdle(h.w, 10000);
+      assert.ok(h.w.document.querySelector(".toast").classList.contains("ok"));
+      assert.equal(h.ev(`state.roll.weapons.every(i => i.owner === selectedChar() && !i.equipped)`), true);
+      assert.equal(h.calls.filter(c => c.url.includes("TransferItem")).length, 3);
+      assert.equal(h.calls.filter(c => /EquipItems?\//.test(c.url)).length, 0, "nothing equipped");
+      assert.equal(btn.disabled, true, "nothing left to pull");
+    });
+
     await t(`${page}: expired session shows the sign-in button`, async () => {
       const h = await load(page);
       assert.ok(h.w.document.getElementById("signin").hidden);

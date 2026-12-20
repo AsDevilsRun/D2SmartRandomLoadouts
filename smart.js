@@ -1023,7 +1023,26 @@ function orWeaponReady(rule) {
     const need = { types: rule.weaponTypes.map(norm), names: rule.weapons.map(norm), excl: (rule.excludedWeapons || []).map(norm) };
     orReady.byRule.set(rule, weaponPool(state.rules, 0).some(i => meetsNeed(i, need)));
   }
-  return orReady.byRule.get(rule);
+  return orReady.byRule.get(rule) && orWeaponFitsTeam(rule);
+}
+
+/* Fireteam: the Or weapon must also fit beside the team's weapon (Gjallarhorn's legendary rocket launcher takes the Power
+   slot Still Hunt needs). One weapon meeting both, or two in different slots whose ammo fits together (not two exotics).
+   Remembered per team need; balancing runs without the team, so it never sees this. */
+const orTeamFit = new WeakMap();
+function orWeaponFitsTeam(rule) {
+  const tn = teamNeed();
+  if (!tn) return true;
+  let byRule = orTeamFit.get(tn);
+  if (!byRule) orTeamFit.set(tn, byRule = new Map());
+  if (!byRule.has(rule)) {
+    const rules = teamRules(), pool = weaponPool(rules, 0), sb = specialBuckets(pool);
+    const need = { types: rule.weaponTypes.map(norm), names: rule.weapons.map(norm), excl: (rule.excludedWeapons || []).map(norm) };
+    const teamW = pool.filter(tn.test), orW = pool.filter(i => meetsNeed(i, need));
+    byRule.set(rule, orW.some(b => teamW.some(a => a === b
+      || (a.def.bucket !== b.def.bucket && !(isExo(a) && isExo(b)) && ammoFits(rules, sb, [a], b)))));
+  }
+  return byRule.get(rule);
 }
 
 function subclassFits(rule, info) {

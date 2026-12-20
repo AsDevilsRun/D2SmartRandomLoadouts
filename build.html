@@ -45,6 +45,7 @@
   .missing { color:var(--bad); font-size:12px; }
   h2.boxhead { display:flex; justify-content:space-between; align-items:center; gap:8px; }
   h2.boxhead button { text-transform:none; letter-spacing:0; }
+  h2.boxhead .headbtns { display:flex; gap:6px; }
   td.act { width:1%; white-space:nowrap; text-align:right; }
   .intro { color:var(--dim); margin:0 0 16px; max-width:760px; }
   .toast-wrap { position:fixed; right:16px; bottom:16px; display:flex; flex-direction:column; gap:8px; z-index:50; max-width:min(380px, calc(100vw - 32px)); }
@@ -122,7 +123,7 @@
 
     <div class="grid">
       <div class="card"><h2 class="boxhead">Subclass <button id="btnRollSubclass" class="small">Reroll subclass</button></h2><table id="subclassTable"></table></div>
-      <div class="card"><h2 class="boxhead">Weapons <button id="btnRollWeapons" class="small">Reroll weapons</button></h2><table id="weaponTable"></table><div id="weaponNote" class="note" hidden></div></div>
+      <div class="card"><h2 class="boxhead">Weapons <span class="headbtns"><button id="btnPullWeapons" class="small" title="Move these weapons to the character without equipping them">Pull weapons</button> <button id="btnRollWeapons" class="small">Reroll weapons</button></span></h2><table id="weaponTable"></table><div id="weaponNote" class="note" hidden></div></div>
       <div class="card"><h2 class="boxhead">Armor <button id="btnRollArmor" class="small">Reroll armor</button></h2><table id="armorTable"></table></div>
     </div>
 
@@ -179,8 +180,8 @@ const PAGE = {
   busyIds: ["btnRollArmorSub", "btnRollArtifact"],
 };
 </script>
-<script src="core.js?v=10"></script>
-<script src="smart.js?v=3"></script>
+<script src="core.js?v=11"></script>
+<script src="smart.js?v=4"></script>
 <script>
 "use strict";
 

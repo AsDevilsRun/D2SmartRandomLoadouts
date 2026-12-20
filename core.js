@@ -962,7 +962,7 @@ function showFromEquipped(tableId, on) {
     tag.className = "muted from-equipped";
     tag.textContent = " (equipped)";
     tag.style.fontWeight = "normal";
-    h.insertBefore(tag, h.querySelector("button"));
+    h.insertBefore(tag, [...h.children].find(c => c.matches("button, .headbtns")) || null);
   }
   tag.hidden = !on;
 }
@@ -1016,6 +1016,7 @@ function renderRoll() {
   const all = [...(state.roll.weapons || []), ...(state.roll.armor || [])];
   $("dimString").value = all.map(i => i.virtual ? `exactname:"${i.def.name}"` : "id:" + i.id).join(" or ");
   $("btnEquip").disabled = !(rolledAnything() || (PAGE.rolledExtra && PAGE.rolledExtra()));
+  if ($("btnPullWeapons")) $("btnPullWeapons").disabled = isBusy || !canPullWeapons();
   for (const [key, table] of [["subclass", "subclassTable"], ["weapons", "weaponTable"], ["armor", "armorTable"]]) showFromEquipped(table, isFromEquipped(key));
   if (PAGE.updateButtons) PAGE.updateButtons(isBusy);
 }
@@ -1309,6 +1310,41 @@ function makeToast(title) {
   };
 }
 
+/* Move items to character cid (off another character's equipped slot, through the vault, making room), without equipping. */
+async function moveToChar(items, cid, problems, toast) {
+  const protectedIds = new Set(items.map(i => i.id));
+  for (const it of items) {
+    if (it.owner === cid) continue;
+    try {
+      if (it.equipped) await dequip(it, protectedIds);
+      if (it.owner !== VAULT) { log(`${it.def.name} → vault`); await transfer(it, true, it.owner); }
+      await makeRoom(cid, it.def.bucket, protectedIds);
+      log(`${it.def.name} → ${CLASS_NAME[state.characters[cid].classType]}`);
+      await transfer(it, false, cid);
+    } catch (e) { problems.push(`${it.def.name}: ${e.message}`); toast.mark(it.id, false); }
+  }
+}
+
+/* "Pull weapons": the rolled weapons go to the selected character, unequipped (to try them or swap in later). Weapons from
+   Collections or the Postmaster only get the note, as with Equip. */
+async function pullWeapons() {
+  const cid = selectedChar();
+  const weapons = state.roll.weapons || [];
+  const real = weapons.filter(i => !i.virtual), move = real.filter(i => i.owner !== cid);
+  const toast = makeToast(`Pulling weapons to ${CLASS_NAME[selectedClass()]}…`);
+  toast.icons(real.map(i => ({ key: i.id, icon: i.def.icon, name: i.def.name })));
+  for (const v of weapons.filter(i => i.virtual)) { log(pullText(v)); toast.note(pullText(v), "warn"); }
+  const problems = [];
+  if (move.length) {
+    toast.phase("Moving items");
+    await moveToChar(move, cid, problems, toast);
+  }
+  for (const i of real) if (!problems.some(p => p.startsWith(i.def.name + ":"))) toast.mark(i.id, i.owner === cid);
+  log(move.length ? (problems.length ? "Not pulled: " + problems.join("; ") : "Weapons pulled.") : "The weapons are already on this character.");
+  toast.done(problems);
+  renderRoll();
+}
+
 async function equipRoll() {
   const cid = selectedChar();
   const cls = selectedClass();
@@ -1342,17 +1378,7 @@ async function equipRoll() {
     }
     if (roll.length) {
       toast.phase("Moving items");
-      const protectedIds = new Set(roll.map(i => i.id));
-      for (const it of roll) {
-        if (it.owner === cid) continue;
-        try {
-          if (it.equipped) await dequip(it, protectedIds);
-          if (it.owner !== VAULT) { log(`${it.def.name} → vault`); await transfer(it, true, it.owner); }
-          await makeRoom(cid, it.def.bucket, protectedIds);
-          log(`${it.def.name} → ${CLASS_NAME[cls]}`);
-          await transfer(it, false, cid);
-        } catch (e) { problems.push(`${it.def.name}: ${e.message}`); toast.mark(it.id, false); }
-      }
+      await moveToChar(roll, cid, problems, toast);
       toast.phase("Equipping items");
       // Legendaries first so a currently equipped exotic is replaced before the new exotic goes on.
       for (const group of [roll.filter(i => !isExo(i)), roll.filter(isExo)]) {
@@ -1396,13 +1422,14 @@ async function equipRoll() {
 }
 
 /* ---------- UI wiring ---------- */
-const BUSY_IDS = [...(PAGE.busyIds || []), "btnRollAll", "btnRollSubclass", "btnRollWeapons", "btnRollArmor", "btnRefresh", "btnEquip", "charSelect"];
+const BUSY_IDS = [...(PAGE.busyIds || []), "btnRollAll", "btnRollSubclass", "btnRollWeapons", "btnPullWeapons", "btnRollArmor", "btnRefresh", "btnEquip", "charSelect"];
 let isBusy = false;
 function setBusy(b) {
   isBusy = b;
   for (const id of BUSY_IDS) if ($(id)) $(id).disabled = b;
   for (const el of document.querySelectorAll("[data-reroll]")) el.disabled = b;
   if (!b) $("btnEquip").disabled = !(rolledAnything() || (PAGE.rolledExtra && PAGE.rolledExtra()));
+  if (!b && $("btnPullWeapons")) $("btnPullWeapons").disabled = !canPullWeapons();
   if (PAGE.updateButtons) PAGE.updateButtons(b); // build.html: partial rolls need a full build first
 }
 
@@ -1423,6 +1450,7 @@ async function weaponElement(cid) {
    A section with nothing rolled for the selected character shows what that character has equipped, so partial rolls can start
    from it. state.fromEquipped holds the objects put there; a section is "from equipped" while state.roll still holds that same
    object (any roll assigns a new one). Equip skips those sections, and Refresh or a character switch fills them again. */
+const canPullWeapons = () => (state.roll.weapons || []).some(i => !i.virtual && i.owner !== selectedChar());
 const isFromEquipped = key => !!state.roll[key] && state.fromEquipped?.[key] === state.roll[key];
 const rolledAnything = () => ["weapons", "armor", "subclass"].some(k => !isFromEquipped(k) && (k === "subclass" ? !!state.roll.subclass : (state.roll[k] || []).length));
 
@@ -1485,6 +1513,7 @@ function wireCommon() {
   $("btnSignOut").onclick = () => signOut(true);
   $("btnRefresh").onclick = () => busy(async () => { await loadProfile(); populateChars(); renderExoticList("w"); renderExoticList("a"); await fillFromEquipped(); renderRoll(); });
   $("btnEquip").onclick = () => busy(equipRoll);
+  if ($("btnPullWeapons")) $("btnPullWeapons").onclick = () => busy(pullWeapons);
   $("charSelect").onchange = () => busy(switchChar);
   $("btnCopy").onclick = async () => {
     const v = $("dimString").value;
