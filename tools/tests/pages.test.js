@@ -95,6 +95,37 @@ async function t(name, fn) {
       assert.match(toast.textContent, /equip refused \(Bungie code 1623\)/);
     });
 
+    await t(`${page}: Cancel on the Equip toast stops after the action in progress`, async () => {
+      const h = await load(page);
+      h.ev(`state.roll.weapons = WEAPON_BUCKETS.map(b => state.items.find(i => i.owner === VAULT && i.def.bucket === b && !isExo(i))); state.roll.armor = null; state.roll.subclass = null; renderRoll()`);
+      const n0 = h.calls.length;
+      // Press Cancel while the first game action is under way.
+      const orig = h.w.fetch;
+      let shown = null;
+      h.w.fetch = async (u, init) => {
+        if (String(u).includes("/Actions/") && shown === null) {
+          const c = h.w.document.querySelector(".toast .toast-cancel");
+          shown = !c.hidden; c.click();
+        }
+        return orig(u, init);
+      };
+      h.w.document.getElementById("btnEquip").click();
+      await waitIdle(h.w, 10000);
+      h.w.fetch = orig;
+      assert.equal(shown, true, "Cancel shows while equipping");
+      const actions = h.calls.slice(n0).filter(c => c.url.includes("/Actions/"));
+      assert.equal(actions.length, 1, "only the transfer already under way: " + actions.map(c => c.url).join(", "));
+      const toast = h.w.document.querySelector(".toast");
+      assert.match(toast.textContent, /cancelled/);
+      assert.match(toast.textContent, /Not done: .*not equipped/);
+      assert.equal(toast.querySelector(".toast-cancel").hidden, true);
+      assert.equal(h.ev(`actionRun`), null);
+      // The next Equip runs normally.
+      h.w.document.getElementById("btnEquip").click();
+      await waitIdle(h.w, 10000);
+      assert.ok([...h.w.document.querySelectorAll(".toast")].pop().classList.contains("ok"));
+    });
+
     await t(`${page}: Pull weapons moves the rolled weapons to the character without equipping them`, async () => {
       const h = await load(page);
       const btn = h.w.document.getElementById("btnPullWeapons");

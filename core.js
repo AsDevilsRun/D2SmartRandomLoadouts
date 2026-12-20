@@ -98,7 +98,16 @@ const state = {
 // AuthorizationCodeInvalid, AccessTokenHasExpired, AuthorizationCodeStale, AuthorizationRecordExpired / Revoked.
 const BAD_TOKEN_CODES = new Set([22, 99, 2106, 2111, 2122, 2123, 2124]);
 
+/* Equip and Pull weapons can be cancelled from their toast: once actionRun.cancelled is set, every later game action (a call to
+   /Actions/) throws CANCELLED before it is sent, so the run stops after the action in progress. Reads still work (the check at
+   the end), and nothing already done is undone. */
+let actionRun = null;
+const CANCELLED = "Cancelled";
+const isCancelled = msg => String(msg).includes(CANCELLED);
+
 async function bungie(path, { method = "GET", body } = {}, retried = false) {
+  const action = path.includes("/Actions/");
+  if (action && actionRun?.cancelled) throw new Error(CANCELLED);
   const headers = { "X-API-Key": CONFIG.apiKey };
   const used = state.token ? (await activeToken()).access : null;
   if (used) headers.Authorization = "Bearer " + used;
@@ -110,6 +119,7 @@ async function bungie(path, { method = "GET", body } = {}, retried = false) {
     return bungie(path, { method, body }, true);
   };
   for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt && action && actionRun?.cancelled) throw new Error(CANCELLED); // no retry after Cancel
     const res = await fetch(API + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
     if (res.status === 401) return badToken();
     let json;
@@ -1266,15 +1276,23 @@ function makeToast(title) {
   const head = document.createElement("div"); head.className = "toast-head";
   const t = document.createElement("b"); t.textContent = title;
   const x = document.createElement("button"); x.className = "toast-x"; x.textContent = "×"; x.title = "Dismiss"; x.onclick = () => el.remove();
-  head.append(t, x);
+  const stop = document.createElement("button"); stop.className = "small toast-cancel"; stop.textContent = "Cancel"; stop.hidden = true;
+  stop.title = "Stop after the step in progress; what's already done stays";
+  head.append(t, stop, x);
   const phase = document.createElement("div"); phase.className = "toast-phase muted";
   const rows = document.createElement("div");
   const msgs = document.createElement("div");
   el.append(head, phase, rows, msgs);
   wrap.append(el);
   const imgs = {};
+  let run = null;
   return {
     phase(text) { phase.textContent = text; },
+    // A Cancel button for this run (see actionRun).
+    cancellable(r) {
+      run = r; stop.hidden = false;
+      stop.onclick = () => { r.cancelled = true; stop.disabled = true; stop.textContent = "Cancelling…"; phase.textContent = "Cancelling after the current step…"; };
+    },
     icons(list) {
       const row = document.createElement("div"); row.className = "toast-icons";
       for (const it of list) {
@@ -1287,6 +1305,15 @@ function makeToast(title) {
     mark(key, ok) { const img = imgs[key]; if (img) img.className = ok ? "" : "fail"; },
     note(text, kind) { const d = document.createElement("div"); d.className = "toast-msg " + (kind || ""); d.textContent = text; msgs.append(d); },
     done(problems) {
+      stop.hidden = true;
+      if (run?.cancelled) {
+        el.classList.add("bad"); t.textContent = title.replace(/…$/, "") + " — cancelled";
+        phase.textContent = "Cancelled";
+        this.note("Stopped after the step in progress. What was already done stays.", "warn");
+        const left = problems.filter(p => !isCancelled(p));
+        if (left.length) this.note("Not done: " + left.join("; "), "err");
+        return;
+      }
       if (problems.length) {
         el.classList.add("bad"); t.textContent = title.replace(/…$/, "") + " — finished with problems";
         phase.textContent = "Failed";
@@ -1332,6 +1359,8 @@ async function pullWeapons() {
   const weapons = state.roll.weapons || [];
   const real = weapons.filter(i => !i.virtual), move = real.filter(i => i.owner !== cid);
   const toast = makeToast(`Pulling weapons to ${CLASS_NAME[selectedClass()]}…`);
+  const run = actionRun = { cancelled: false };
+  toast.cancellable(run);
   toast.icons(real.map(i => ({ key: i.id, icon: i.def.icon, name: i.def.name })));
   for (const v of weapons.filter(i => i.virtual)) { log(pullText(v)); toast.note(pullText(v), "warn"); }
   const problems = [];
@@ -1340,7 +1369,8 @@ async function pullWeapons() {
     await moveToChar(move, cid, problems, toast);
   }
   for (const i of real) if (!problems.some(p => p.startsWith(i.def.name + ":"))) toast.mark(i.id, i.owner === cid);
-  log(move.length ? (problems.length ? "Not pulled: " + problems.join("; ") : "Weapons pulled.") : "The weapons are already on this character.");
+  actionRun = null;
+  log(run.cancelled ? "Pull cancelled." : move.length ? (problems.length ? "Not pulled: " + problems.join("; ") : "Weapons pulled.") : "The weapons are already on this character.");
   toast.done(problems);
   renderRoll();
 }
@@ -1349,6 +1379,8 @@ async function equipRoll() {
   const cid = selectedChar();
   const cls = selectedClass();
   const toast = makeToast(`Applying to ${CLASS_NAME[cls]}…`);
+  const run = actionRun = { cancelled: false };
+  toast.cancellable(run);
   const problems = [];
   // Sections still showing what's equipped (nothing rolled there) are left as they are.
   const sub = state.roll.subclass && state.roll.subclass.charId === cid && !isFromEquipped("subclass") ? state.roll.subclass : null;
@@ -1417,6 +1449,8 @@ async function equipRoll() {
   } catch (e) {
     problems.push(e.message);
   }
+  if (run.cancelled) log("Equip cancelled.");
+  actionRun = null;
   toast.done(problems);
   renderRoll();
 }
